@@ -61,10 +61,14 @@ function patchTip() {
 async function setup(enabled = true) {
   const container = el('main');
   const listeners = {};
+  const styles = new Map();
   let onMutation;
   let onStorageChange;
   const document = {
     documentElement: container,
+    head: { append(style) { styles.set(style.id, style); } },
+    getElementById: id => styles.get(id),
+    createElement: () => ({ remove() { styles.delete(this.id); } }),
     querySelectorAll: selector => container.querySelectorAll(selector),
     addEventListener(name, callback) { listeners[name] = callback; },
   };
@@ -84,7 +88,7 @@ async function setup(enabled = true) {
   async function flush() { for (let i = 0; i < 4; i++) await Promise.resolve(); }
   await flush();
   return {
-    container,
+    container, styles,
     async emit(node) { onMutation?.([{ addedNodes: [node] }]); await flush(); },
     async navigate(name) { listeners[name]?.(); await flush(); },
     async toggle(value, area = 'local') {
@@ -130,6 +134,17 @@ test('respects a disabled preference and ignores unrelated storage changes', asy
   assert.equal(patch.hidden, false);
   await page.toggle(true);
   assert.equal(patch.hidden, true);
+});
+
+test('the existing preference hides the inbox ProTip by its own class and restores it when disabled', async () => {
+  const page = await setup(false);
+  const styleId = 'fractured-github-hide-inbox-protip';
+  assert.equal(page.styles.has(styleId), false);
+  await page.toggle(true);
+  assert.equal(page.styles.get(styleId).textContent,
+    '.js-notifications-list-protip { display: none !important; }');
+  await page.toggle(false);
+  assert.equal(page.styles.has(styleId), false);
 });
 
 test('both notice switches appear only under Pull requests > Hints and reminders', () => {
