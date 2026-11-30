@@ -28,10 +28,20 @@ class ElementMock {
     }
   }
   matches(selector) {
-    return selector.split(',').map(x => x.trim()).includes(this.tagName);
+    return selector.split(',').map(x => x.trim()).some((part) => {
+      if (part.startsWith('[')) return Object.hasOwn(this.attrs, part.slice(1, -1));
+      return part === this.tagName;
+    });
+  }
+  closest(selector) {
+    if (this.matches(selector)) return this;
+    return this.parentElement?.closest(selector);
   }
   get textContent() { return this.children.map(child => child.textContent).join(''); }
   getAttribute(name) { return this.attrs[name] || null; }
+  setAttribute(name, value) { this.attrs[name] = value; }
+  removeAttribute(name) { delete this.attrs[name]; }
+  querySelector(selector) { return this.querySelectorAll(selector)[0] ?? null; }
   querySelectorAll(selector) {
     const found = [];
     function walk(root) {
@@ -58,7 +68,7 @@ function patchTip() {
     ' to the end of URLs for Git’s plaintext views.'));
 }
 
-async function setup(enabled = true) {
+async function setup(enabled = true, pathname = '/owner/repo/pull/42') {
   const container = el('main');
   const listeners = {};
   const styles = new Map();
@@ -77,7 +87,7 @@ async function setup(enabled = true) {
       local: { get: async () => ({ hidePullRequestProtip: enabled }) },
       onChanged: { addListener(callback) { onStorageChange = callback; } },
     } },
-    document,
+    document, location: { pathname },
     Element: ElementMock,
     queueMicrotask,
     MutationObserver: class {
@@ -136,15 +146,28 @@ test('respects a disabled preference and ignores unrelated storage changes', asy
   assert.equal(patch.hidden, true);
 });
 
-test('the existing preference hides the inbox ProTip by its own class and restores it when disabled', async () => {
-  const page = await setup(false);
+test('hides both native and newly inserted standalone inbox ProTips with the existing preference', async () => {
+  const page = await setup(false, '/notifications');
   const styleId = 'fractured-github-hide-inbox-protip';
+  const attribute = 'data-fractured-github-inbox-protip';
   assert.equal(page.styles.has(styleId), false);
   await page.toggle(true);
-  assert.equal(page.styles.get(styleId).textContent,
-    '.js-notifications-list-protip { display: none !important; }');
+  assert.match(page.styles.get(styleId).textContent, /\.js-notifications-list-protip/);
+  assert.ok(page.styles.get(styleId).textContent.includes(`[${attribute}]`));
+
+  const tip = el('div', el('svg'), el('div', el('strong', 'ProTip!'),
+    ' Triage notifications on the go with GitHub Mobile for ', anchor('iOS'), ' or ', anchor('Android'), '.'));
+  const pagination = el('div', el('button', 'Next'));
+  const footer = el('div', tip, pagination);
+  page.container.append(footer);
+  await page.emit(footer);
+  assert.ok(Object.hasOwn(tip.attrs, attribute));
+  assert.ok(!Object.hasOwn(footer.attrs, attribute));
+  assert.ok(!Object.hasOwn(pagination.attrs, attribute));
+
   await page.toggle(false);
   assert.equal(page.styles.has(styleId), false);
+  assert.ok(!Object.hasOwn(tip.attrs, attribute));
 });
 
 test('both notice switches appear only under Pull requests > Hints and reminders', () => {

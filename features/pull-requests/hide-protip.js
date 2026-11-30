@@ -3,6 +3,9 @@
 
   const SETTING = 'hidePullRequestProtip';
   const INBOX_PROTIP_STYLE_ID = 'fractured-github-hide-inbox-protip';
+  const INBOX_PROTIP_ATTRIBUTE = 'data-fractured-github-inbox-protip';
+  const INBOX_NOTICE_SELECTOR = 'p, div, aside';
+  const INBOX_PAGINATION_SELECTOR = '.js-notifications-list-paginator-buttons, .js-notifications-list-paginator-counts';
   const NOTICE_SELECTOR = 'p, div, span, small';
   const CONTROL_SELECTOR = 'button, input, textarea, select, form, [role="button"]';
   const hiddenTips = new Set();
@@ -28,6 +31,25 @@
 
   function hasControls(element) {
     return element.querySelectorAll(CONTROL_SELECTOR).length > 0;
+  }
+
+  function markInboxProtips() {
+    for (const label of document.querySelectorAll('strong, b')) {
+      if (!/^ProTip!$/i.test(normalizeText(label.textContent))) continue;
+      if (label.closest('.js-notifications-list')) continue;
+      let tip = label.closest(INBOX_NOTICE_SELECTOR);
+      if (!tip || hasControls(tip) || tip.querySelector(INBOX_PAGINATION_SELECTOR)) continue;
+      const text = normalizeText(tip.textContent);
+      if (!/^ProTip!\s+\S/i.test(text)) continue;
+
+      // Include the icon wrapper when it contains only the tip.
+      while (tip.parentElement?.matches(INBOX_NOTICE_SELECTOR)
+        && normalizeText(tip.parentElement.textContent) === text && !hasControls(tip.parentElement)
+        && !tip.parentElement.querySelector(INBOX_PAGINATION_SELECTOR)) {
+        tip = tip.parentElement;
+      }
+      tip.setAttribute(INBOX_PROTIP_ATTRIBUTE, '');
+    }
   }
 
   function hideMatchingProtips(root = document) {
@@ -56,7 +78,9 @@
 
   function refresh() {
     scheduled = false;
-    if (enabled) hideMatchingProtips();
+    if (!enabled) return;
+    if (/^\/notifications\/?$/.test(location.pathname)) markInboxProtips();
+    else hideMatchingProtips();
   }
 
   function scheduleRefresh() {
@@ -72,13 +96,16 @@
       if (!inboxStyle) {
         const style = document.createElement('style');
         style.id = INBOX_PROTIP_STYLE_ID;
-        style.textContent = '.js-notifications-list-protip { display: none !important; }';
+        style.textContent = `.js-notifications-list-protip, [${INBOX_PROTIP_ATTRIBUTE}] { display: none !important; }`;
         (document.head || document.documentElement).append(style);
       }
       scheduleRefresh();
       return;
     }
     inboxStyle?.remove();
+    for (const tip of document.querySelectorAll(`[${INBOX_PROTIP_ATTRIBUTE}]`)) {
+      tip.removeAttribute(INBOX_PROTIP_ATTRIBUTE);
+    }
     for (const tip of hiddenTips) tip.hidden = false;
     hiddenTips.clear();
   }
