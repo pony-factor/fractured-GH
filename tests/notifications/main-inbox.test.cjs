@@ -5,7 +5,7 @@ const path = require('node:path');
 const vm = require('node:vm');
 
 const script = fs.readFileSync(path.join(__dirname, '../../features/notifications/main-inbox.js'), 'utf8');
-const { normalizeOrganizations, isMainInbox, ownerFromHref, notificationOwner, hasVisibleUnread, nextInboxPage } = require('../../features/notifications/main-inbox.js');
+const { normalizeOrganizations, isMainInbox, ownerFromHref, notificationOwner, hasVisibleUnread, nextInboxPage, flattenDateGroups } = require('../../features/notifications/main-inbox.js');
 const flush = () => new Promise((resolve) => setImmediate(resolve));
 
 function row(links, repositoryText = null) {
@@ -27,6 +27,31 @@ function row(links, repositoryText = null) {
 function inbox(query = '') {
   return { hostname: 'github.com', pathname: '/notifications', search: query };
 }
+
+test('combines date groups in GitHub sort order and leaves repository groups intact', () => {
+  const parent = {};
+  const groups = [['first', 'second'], ['third']].map((childNodes) => {
+    const list = { childNodes, append: (...nodes) => childNodes.push(...nodes) };
+    return {
+      list, parentElement: parent, removed: false,
+      querySelector: () => list,
+      remove() { this.removed = true; },
+    };
+  });
+  let dateView = false;
+  const document = {
+    querySelector: () => dateView,
+    querySelectorAll: () => groups.filter((group) => !group.removed),
+  };
+  flattenDateGroups(document);
+  assert.equal(document.querySelectorAll().length, 2);
+
+  dateView = true;
+  flattenDateGroups(document);
+  flattenDateGroups(document);
+  assert.equal(document.querySelectorAll().length, 1);
+  assert.deepEqual(groups[0].list.childNodes, ['first', 'second', 'third']);
+});
 
 test('extracts the repository owner without confusing notification or external links', () => {
   assert.equal(ownerFromHref('/Acme/widget/pull/12'), 'acme');
@@ -77,7 +102,7 @@ async function featureHarness({ referencedLabel = false } = {}) {
       append: (style) => styles.push(style),
       toggleAttribute: (name, present) => present ? rootAttributes.add(name) : rootAttributes.delete(name),
     },
-    querySelector: () => button,
+    querySelector: (selector) => selector.includes('view_preference') ? null : button,
     querySelectorAll: () => rows.filter((row) => row.isConnected),
     getElementById: (id) => id === 'inbox-label'
       ? { childNodes: [labelNode, shortcutNode] }

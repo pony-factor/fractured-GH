@@ -10,6 +10,8 @@
   const NEXT_PAGE_SELECTOR = 'a[rel="next"], .pagination a[href*="after="], a[aria-label="Next"][href*="after="]';
   const GROUP_SELECTOR = '.js-notifications-list';
   const GROUP_ROW_SELECTOR = `${GROUP_SELECTOR} :is(${ROW_SELECTOR})`;
+  const GROUP_LIST_SELECTOR = '.Box-body > ul';
+  const DATE_VIEW_SELECTOR = 'form:has(input[name="view_preference"][value="sort_by_date"]) [aria-checked="true"]';
   const PAGINATOR_SELECTOR = '.js-notifications-list-paginator-buttons';
   const COUNTS_SELECTOR = '.js-notifications-list-paginator-counts';
   const INBOX_BUTTON_SELECTOR = '#AppHeader-notifications-button, :is(.AppHeader, .GlobalNav, header[role="banner"], header[aria-label="Global navigation menu"]) a:has(svg.octicon-inbox)';
@@ -32,6 +34,22 @@
     if (location.hostname !== 'github.com' || location.pathname.replace(/\/$/, '') !== '/notifications') return false;
     const query = new URLSearchParams(location.search).get('query');
     return !query || /^(is:unread|is:read)$/i.test(query.trim());
+  }
+
+  function flattenDateGroups(inbox) {
+    if (!inbox.querySelector(DATE_VIEW_SELECTOR)) return;
+    const [first, ...groups] = inbox.querySelectorAll(GROUP_SELECTOR);
+    const list = first?.querySelector(GROUP_LIST_SELECTOR);
+    if (!list) return;
+
+    // GitHub already orders rows by the chosen sort direction.
+    for (const group of groups) {
+      if (group.parentElement !== first.parentElement) continue;
+      const rows = group.querySelector(GROUP_LIST_SELECTOR);
+      if (!rows) continue;
+      list.append(...rows.childNodes);
+      group.remove();
+    }
   }
 
   function ownerFromHref(href) {
@@ -102,7 +120,7 @@
   }
 
   if (typeof module !== 'undefined' && module.exports) {
-    module.exports = { normalizeOrganizations, isMainInbox, ownerFromHref, notificationOwner, hasVisibleUnread, nextInboxPage };
+    module.exports = { normalizeOrganizations, isMainInbox, ownerFromHref, notificationOwner, hasVisibleUnread, nextInboxPage, flattenDateGroups };
     return;
   }
 
@@ -142,6 +160,7 @@
     if (!pagination) return;
     pagination.request?.abort();
     for (const group of pagination.addedGroups) group.remove();
+    for (const row of pagination.addedRows) row.remove();
     pagination.nativeNext.removeAttribute(NATIVE_PAGINATION_ATTRIBUTE);
     pagination.nativeCounts?.removeAttribute(NATIVE_PAGINATION_ATTRIBUTE);
     pagination.more.remove();
@@ -165,7 +184,15 @@
           added++;
         }
       }
-      if (group.querySelector(ROW_SELECTOR)) groups.push(document.importNode(group, true));
+      if (!group.querySelector(ROW_SELECTOR)) continue;
+      const rows = state.dateList && group.querySelector(GROUP_LIST_SELECTOR);
+      if (rows) {
+        const imported = [...rows.children].map((row) => document.importNode(row, true));
+        state.dateList.append(...imported);
+        state.addedRows.push(...imported);
+      } else {
+        groups.push(document.importNode(group, true));
+      }
     }
     const lastGroup = state.addedGroups.at(-1) ?? state.lastNativeGroup;
     lastGroup.after(...groups);
@@ -257,8 +284,9 @@
     pager.before(status);
     pager.append(more);
 
-    const state = { url, container, nativeNext, nativeCounts, lastNativeGroup, next, status, more,
-      addedGroups: [], visited: new Set([url]), request: null };
+    const dateList = document.querySelector(DATE_VIEW_SELECTOR) && lastNativeGroup.querySelector(GROUP_LIST_SELECTOR);
+    const state = { url, container, nativeNext, nativeCounts, lastNativeGroup, next, status, more, dateList,
+      addedGroups: [], addedRows: [], visited: new Set([url]), request: null };
     pagination = state;
     more.addEventListener('click', () => void loadInboxRows(state, pageSize));
     updatePaginationCount(state);
@@ -322,6 +350,7 @@
 
   function updateInbox() {
     const shouldExclude = filteringEnabled() && isMainInbox(window.location);
+    if (window.location.pathname.replace(/\/$/, '') === '/notifications') flattenDateGroups(document);
     if (filteringEnabled()) ensureStyle();
     updateUnreadIndicator();
     document.documentElement?.toggleAttribute(FILTERED_ATTRIBUTE, shouldExclude);

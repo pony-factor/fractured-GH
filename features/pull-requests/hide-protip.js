@@ -2,6 +2,7 @@
   'use strict';
 
   const SETTING = 'hidePullRequestProtip';
+  const INBOX_PROTIP_STYLE_ID = 'fractured-github-hide-inbox-protip';
   const NOTICE_SELECTOR = 'p, div, span, small';
   const CONTROL_SELECTOR = 'button, input, textarea, select, form, [role="button"]';
   const hiddenTips = new Set();
@@ -66,10 +67,18 @@
 
   function setEnabled(next) {
     enabled = Boolean(next);
+    const inboxStyle = document.getElementById(INBOX_PROTIP_STYLE_ID);
     if (enabled) {
+      if (!inboxStyle) {
+        const style = document.createElement('style');
+        style.id = INBOX_PROTIP_STYLE_ID;
+        style.textContent = '.js-notifications-list-protip { display: none !important; }';
+        (document.head || document.documentElement).append(style);
+      }
       scheduleRefresh();
       return;
     }
+    inboxStyle?.remove();
     for (const tip of hiddenTips) tip.hidden = false;
     hiddenTips.clear();
   }
