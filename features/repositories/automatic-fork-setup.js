@@ -72,6 +72,22 @@
     return label === expected || label.startsWith(expected + ' ');
   }
 
+  function findAboutDescription(dialog) {
+    const field = dialog.querySelector(
+      'textarea[name*="description" i], input[name*="description" i], #repository_description',
+    );
+    if (field) return field;
+
+    for (const label of dialog.querySelectorAll('label')) {
+      if (normalizedText(label).toLowerCase() === 'description'
+        && label.control?.matches('input[type="text"], textarea')
+        && dialog.contains(label.control)) {
+        return label.control;
+      }
+    }
+    return null;
+  }
+
   function matchesPrivateCreation(repository, pending, page, now = Date.now()) {
     const parts = repository.split('/');
     const age = now - pending.createdAt;
@@ -91,7 +107,7 @@
     module.exports = {
       forkSource, newRepositoryOwner, creationIntent, repositoryRoot,
       matchesNewFork, matchesNewRepository, matchesPrivateCreation, labelMatches,
-      setCheckbox,
+      findAboutDescription, setCheckbox,
     };
     return;
   }
@@ -242,9 +258,7 @@
       return;
     }
 
-    const description = dialog.querySelector(
-      'textarea[name*="description" i], input[name*="description" i], #repository_description',
-    );
+    const description = findAboutDescription(dialog);
     const website = dialog.querySelector(
       'input[name*="homepage" i], input[id*="homepage" i], '
       + 'input[name*="website" i], input[id*="website" i], input[type="url"]',

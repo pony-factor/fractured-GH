@@ -2,7 +2,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const {
   forkSource, newRepositoryOwner, creationIntent, repositoryRoot,
-  matchesNewFork, matchesNewRepository, labelMatches,
+  matchesNewFork, matchesNewRepository, labelMatches, findAboutDescription,
 } = require('../../features/repositories/automatic-fork-setup.js');
 
 test('only recognizes GitHub fork creation routes', () => {
@@ -39,6 +39,26 @@ test('matches labels without mistaking similarly named controls', () => {
   assert.equal(labelMatches(label('Automatically delete head branches'), 'Automatically delete head branches'), true);
   assert.equal(labelMatches(label('Release notes'), 'Releases'), false);
   assert.equal(labelMatches(label('Projects 2'), 'Wikis'), false);
+});
+
+test('finds the About description by its linked label when GitHub generates the input ID', () => {
+  const description = {
+    id: '_r_55_',
+    matches: selector => selector.includes('input[type="text"]'),
+  };
+  const labels = [
+    { textContent: 'Description preview', control: description },
+    { textContent: 'Description', control: description },
+  ];
+  const dialog = {
+    querySelector: () => null,
+    querySelectorAll: selector => selector === 'label' ? labels : [],
+    contains: field => field === description,
+  };
+  assert.equal(findAboutDescription(dialog), description);
+
+  labels.pop();
+  assert.equal(findAboutDescription(dialog), null);
 });
 
 test('recognizes only new repository creation routes', () => {
