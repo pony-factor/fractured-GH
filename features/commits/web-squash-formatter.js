@@ -109,7 +109,7 @@
 
   function squashAction(scope) {
     return [...scope.querySelectorAll("button, input[type=\"submit\"]")].find(button =>
-      /^(?:confirm\s+)?squash and merge$/i.test(
+      /^(?:(?:confirm )?squash and merge|confirm bypass rules and merge \(squash\))$/i.test(
         (button.textContent || button.value || "").trim().replace(/\s+/g, " ")));
   }
 
