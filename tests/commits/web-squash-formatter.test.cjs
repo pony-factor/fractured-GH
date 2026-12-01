@@ -112,23 +112,32 @@ test("keeps explicitly supplied Codex Web and ChatGPT credits distinct and stabl
   assert.equal(squashBody(formatted), formatted);
 });
 
-test("wand applies a PR title and commit list without adding an AI co-author", () => {
-  const title = { value: "Old commit title", dispatchEvent() {} };
-  const body = { value: "* 🌱 Add quote file\n* ✒️ Add prompts", dispatchEvent() {} };
-  context.location = { pathname: "/JFWooten4/stellar-tokenization-policy-drafting/pull/3" };
-  context.document.querySelectorAll = () => [{ textContent: "✒️ Add constituency quotations and reply-intent prompts", closest() { return null; } }];
-  const scope = {
-    querySelector(selector) { return selector === "#merge_title_field" ? title : body; },
-    querySelectorAll(selector) { return selector.includes("button")
-      ? [{ textContent: "Confirm squash and merge" }] : [title, body]; },
-  };
-  const status = {};
-  apply(scope, status);
-  assert.equal(title.value, "✒️ Add constituency quotations and reply-intent prompts (#3)");
-  assert.equal(body.value, "- 🌱 Add quote file\n- ✒️ Add prompts");
-  assert.doesNotMatch(body.value, /Codex|Co-authored-by|__________/i);
-  assert.match(status.textContent, /formatting applied/i);
-});
+for (const [label, shouldFormat] of [
+  ["Confirm squash and merge", true],
+  ["Confirm bypass rules and merge (squash)", true],
+  ["Confirm bypass rules and merge (merge)", false],
+  ["Confirm bypass rules and merge (rebase)", false],
+]) {
+  test(`wand ${shouldFormat ? "formats" : "ignores"} ${label}`, () => {
+    const originalBody = "* 🌱 Add quote file\n* ✒️ Add prompts";
+    const title = { value: "Old commit title", dispatchEvent() {} };
+    const body = { value: originalBody, dispatchEvent() {} };
+    context.location = { pathname: "/JFWooten4/stellar-tokenization-policy-drafting/pull/3" };
+    context.document.querySelectorAll = () => [{ textContent: "✒️ Add constituency quotations and reply-intent prompts", closest() { return null; } }];
+    const scope = {
+      querySelector(selector) { return selector === "#merge_title_field" ? title : body; },
+      querySelectorAll(selector) { return selector.includes("button")
+        ? [{ textContent: label }] : [title, body]; },
+    };
+    const status = {};
+    apply(scope, status);
+    assert.equal(title.value, shouldFormat
+      ? "✒️ Add constituency quotations and reply-intent prompts (#3)" : "Old commit title");
+    assert.equal(body.value, shouldFormat ? "- 🌱 Add quote file\n- ✒️ Add prompts" : originalBody);
+    if (shouldFormat) assert.match(status.textContent, /formatting applied/i);
+    else assert.equal(status.textContent, undefined);
+  });
+}
 
 test("reads the React PR heading when legacy title selectors are absent", () => {
   context.document.querySelectorAll = selector => selector === "h1"
