@@ -51,9 +51,9 @@ test("feature categories are not repeated in filenames", () => {
 });
 
 test("scripts retain their required dependency order", () => {
-  const githubScripts = manifest.content_scripts.find(entry =>
-    (entry.matches || []).some(match => match.includes("github.com"))
-  )?.js || [];
+  const githubScripts = manifest.content_scripts
+    .filter(entry => entry.matches.includes("https://github.com/*"))
+    .flatMap(entry => entry.js || []);
   function loadsBefore(first, second) {
     assert.ok(githubScripts.indexOf(first) >= 0, first);
     assert.ok(githubScripts.indexOf(second) > githubScripts.indexOf(first), second);
@@ -61,4 +61,15 @@ test("scripts retain their required dependency order", () => {
   loadsBefore("features/people/profile-name-cache.js", "features/people/promote-display-names.js");
   loadsBefore("features/writing/spellcheck/image-attachments.js", "features/writing/spellcheck/issue-pr-drafts.js");
   loadsBefore("features/writing/spellcheck/link-protection.js", "features/writing/spellcheck/issue-pr-drafts.js");
+});
+
+test("Gist pages load the comment spellcheck scripts in order", () => {
+  const gistScripts = manifest.content_scripts
+    .filter(entry => entry.matches.some(match => match.startsWith("https://gist.github.com/")))
+    .flatMap(entry => entry.js || []);
+  assert.deepEqual(gistScripts, [
+    "features/writing/spellcheck/link-protection.js",
+    "features/writing/spellcheck/submit-confirmation.js",
+    "features/writing/spellcheck/issue-pr-drafts.js",
+  ]);
 });

@@ -269,6 +269,9 @@
   }
 
   function isCommentPage() {
+    if (location.hostname === 'gist.github.com') {
+      return /^\/[^/]+\/(?:[a-f0-9]{32}|\d+)\/?$/i.test(location.pathname);
+    }
     if (/^\/[^/]+\/[^/]+\/(?:issues|pull)\/\d+(?:\/|$)/.test(location.pathname)) return true;
     if (!/^\/(?:users|orgs)\/[^/]+\/projects\/\d+(?:\/views\/\d+)?\/?$/.test(location.pathname)) return false;
 
@@ -906,18 +909,7 @@
     }
   }
 
-  function createEnhancer(control, scope, fields) {
-    const button = document.createElement('button');
-    button.type = 'button';
-    button.className = BUTTON_CLASS;
-    button.textContent = '✨';
-    button.title = fields.kind === 'comment'
-      ? 'Spellcheck this comment'
-      : 'Spellcheck title and body; generate a title if blank';
-    button.setAttribute('aria-label', button.title);
-    button.addEventListener('click', () => void launchSpellcheck(button, scope, control));
-    // Keep the rounded-image staging and deferred GitHub upload unchanged;
-    // the modal handles drag-and-drop and local selection before staging.
+  function createImageButton(fields) {
     const attach = document.createElement('button');
     attach.type = 'button';
     attach.className = 'fractured-rounded-image-button';
@@ -935,11 +927,24 @@
         },
       });
     });
-    // Treat both draft actions as one toolbar group, and share the native
-    // button's row without moving the React-managed submit control.
+    return attach;
+  }
+
+  function createEnhancer(control, scope, fields) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = BUTTON_CLASS;
+    button.textContent = '✨';
+    button.title = fields.kind === 'comment'
+      ? 'Spellcheck this comment'
+      : 'Spellcheck title and body; generate a title if blank';
+    button.setAttribute('aria-label', button.title);
+    button.addEventListener('click', () => void launchSpellcheck(button, scope, control));
+    // Share the native button's row without moving the submit control.
     const actions = document.createElement('span');
     actions.className = 'fractured-spellcheck-actions';
-    actions.append(attach, button);
+    if (globalThis.fracturedSpellcheckImageDialog) actions.append(createImageButton(fields));
+    actions.append(button);
     const parent = control.parentElement;
     const layout = parent && typeof getComputedStyle === 'function'
       ? getComputedStyle(parent) : null;

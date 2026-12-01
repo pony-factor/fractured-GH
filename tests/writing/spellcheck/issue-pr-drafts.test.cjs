@@ -11,7 +11,7 @@ const source = fs.readFileSync(
 function setup({
   pathname, search = '', submit = 'Comment', bodySelector = 'textarea[name="comment[body]"]',
   draft = false, secondSubmit = null, publishedControls = false, toolbarLayout = 'block',
-  otherFooterContent = false,
+  otherFooterContent = false, hostname = 'github.com',
 }) {
   const events = {};
   const enhancers = [];
@@ -121,10 +121,11 @@ function setup({
 
   vm.runInNewContext(source, {
     document, window, chrome,
+    fracturedSpellcheckImageDialog: hostname === 'github.com' ? {} : undefined,
     Element, Document: class {},
     MutationObserver: class { observe() {} },
     URLSearchParams,
-    location: { pathname, search, href: 'https://github.com' + pathname + search },
+    location: { hostname, pathname, search, href: `https://${hostname}${pathname}${search}` },
     queueMicrotask: callback => callback(),
     getComputedStyle: () => ({ display: toolbarLayout, columnGap: '12px' }),
   });
@@ -184,6 +185,28 @@ test('adds spellcheck to an existing issue comment', () => {
   assert.equal(issue.enhancers[0].title, 'Spellcheck this comment');
   issue.events['turbo:load']();
   assert.equal(issue.enhancers.length, 1);
+});
+
+test('adds spellcheck beside Comment on a Gist permalink', () => {
+  const app = setup({
+    hostname: 'gist.github.com',
+    pathname: '/octocat/0123456789abcdef0123456789abcdef',
+    search: '?permalink_comment_id=123',
+    publishedControls: true,
+  });
+  app.events['turbo:load']();
+  assert.equal(app.enhancers.length, 1);
+  assert.equal(app.enhancers[0].title, 'Spellcheck this comment');
+  assert.deepEqual(app.actions.children, app.enhancers);
+  assert.deepEqual(app.form.children.map(node => node.className || node.textContent), [
+    'fractured-spellcheck-actions', 'Comment',
+  ]);
+});
+
+test('does not enhance Gist editing or GitHub paths shaped like Gist permalinks', () => {
+  const pathname = '/octocat/0123456789abcdef0123456789abcdef';
+  assert.equal(setup({ hostname: 'gist.github.com', pathname: `${pathname}/edit` }).enhancers.length, 0);
+  assert.equal(setup({ pathname }).enhancers.length, 0);
 });
 
 test('adds spellcheck to the comment composer in a GitHub Projects issue pane', () => {
