@@ -121,6 +121,7 @@ function setup({
 
   vm.runInNewContext(source, {
     document, window, chrome,
+    fracturedSpellcheckImageDialog: hostname === 'github.com' ? {} : undefined,
     Element, Document: class {},
     MutationObserver: class { observe() {} },
     URLSearchParams,

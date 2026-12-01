@@ -72,7 +72,9 @@
         "features/pull-requests/hide-coauthor-only-commit-details.js",
         "features/pull-requests/toggle-commit-descriptions.js",
         "features/pull-requests/wrap-diff-lines.js",
-        "features/pull-requests/toggle-sidebar.js"
+        "features/pull-requests/toggle-sidebar.js",
+        "features/writing/spellcheck/image-attachments.js",
+        "features/writing/spellcheck/image-dialog.js"
       ],
       "run_at": "document_start"
     },
@@ -82,8 +84,6 @@
         "https://gist.github.com/*/*"
       ],
       "js": [
-        "features/writing/spellcheck/image-attachments.js",
-        "features/writing/spellcheck/image-dialog.js",
         "features/writing/spellcheck/link-protection.js",
         "features/writing/spellcheck/submit-confirmation.js",
         "features/writing/spellcheck/issue-pr-drafts.js"

@@ -7,7 +7,6 @@
   const SIDEBAR_ID = 'fractured-spellcheck-sidebar';
   const STYLE_ID = 'fractured-spellcheck-styles';
   const WRAP_KEY = 'spellcheckWrapDiffLines';
-  const isGistHost = location.hostname === 'gist.github.com';
   let wrapDiffLines = true;
   let sidebarUrl = null;
   let sidebarFields = null;
@@ -270,7 +269,9 @@
   }
 
   function isCommentPage() {
-    if (isGistHost) return /^\/[^/]+\/(?:[a-f0-9]{32}|\d+)\/?$/i.test(location.pathname);
+    if (location.hostname === 'gist.github.com') {
+      return /^\/[^/]+\/(?:[a-f0-9]{32}|\d+)\/?$/i.test(location.pathname);
+    }
     if (/^\/[^/]+\/[^/]+\/(?:issues|pull)\/\d+(?:\/|$)/.test(location.pathname)) return true;
     if (!/^\/(?:users|orgs)\/[^/]+\/projects\/\d+(?:\/views\/\d+)?\/?$/.test(location.pathname)) return false;
 
@@ -939,11 +940,10 @@
       : 'Spellcheck title and body; generate a title if blank';
     button.setAttribute('aria-label', button.title);
     button.addEventListener('click', () => void launchSpellcheck(button, scope, control));
-    // Treat both draft actions as one toolbar group, and share the native
-    // button's row without moving the React-managed submit control.
+    // Share the native button's row without moving the submit control.
     const actions = document.createElement('span');
     actions.className = 'fractured-spellcheck-actions';
-    if (!isGistHost) actions.append(createImageButton(fields));
+    if (globalThis.fracturedSpellcheckImageDialog) actions.append(createImageButton(fields));
     actions.append(button);
     const parent = control.parentElement;
     const layout = parent && typeof getComputedStyle === 'function'

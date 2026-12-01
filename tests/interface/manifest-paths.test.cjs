@@ -68,8 +68,6 @@ test("Gist pages load the comment spellcheck scripts in order", () => {
     .filter(entry => entry.matches.some(match => match.startsWith("https://gist.github.com/")))
     .flatMap(entry => entry.js || []);
   assert.deepEqual(gistScripts, [
-    "features/writing/spellcheck/image-attachments.js",
-    "features/writing/spellcheck/image-dialog.js",
     "features/writing/spellcheck/link-protection.js",
     "features/writing/spellcheck/submit-confirmation.js",
     "features/writing/spellcheck/issue-pr-drafts.js",
