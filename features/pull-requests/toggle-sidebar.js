@@ -34,7 +34,7 @@
       '#fractured-pr-sidebar-toggle-holder button:focus-visible { outline:2px solid var(--focus-outlineColor,#0969da); outline-offset:2px; }',
       '#fractured-pr-sidebar-toggle-holder svg { width:16px; height:16px; fill:none; stroke:currentColor; stroke-width:1.6; stroke-linecap:round; }',
       'html[data-fractured-pr-sidebar-collapsed="true"] [data-fractured-pr-sidebar-column] { display:none !important; }',
-      'html[data-fractured-pr-sidebar-collapsed="true"] [data-fractured-pr-sidebar-layout] { grid-template-columns:minmax(0,1fr) !important; --Layout-sidebar-width:0px; }',
+      'html[data-fractured-pr-sidebar-collapsed="true"] [data-fractured-pr-sidebar-layout] { grid-template-columns:minmax(0,1fr) !important; --Layout-sidebar-width:0px; box-sizing:border-box; width:100%; max-width:75rem !important; margin-inline:auto !important; }',
       'html[data-fractured-pr-sidebar-collapsed="true"] [data-fractured-pr-sidebar-main] { grid-column:1 / -1 !important; flex:1 1 100% !important; width:100% !important; min-width:0 !important; max-width:none !important; }',
       'html[data-fractured-pr-sidebar-collapsed="true"] [data-fractured-pr-sidebar-width], html[data-fractured-pr-sidebar-collapsed="true"] [data-fractured-pr-sidebar-main] :is(#discussion_bucket,.discussion-timeline) { max-width:none !important; width:100% !important; }',
       'html[data-fractured-pr-sidebar-collapsed="true"] [data-fractured-pr-sidebar-main] > [class*="prc-PageLayout-Content-"] { max-width:none !important; width:100% !important; }',
