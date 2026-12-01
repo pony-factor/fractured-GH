@@ -244,17 +244,26 @@
   }
 
   async function configureAbout(warnings) {
-    const editButton = await waitFor(findAboutEditButton);
-    if (!editButton) {
-      warnings.push('About editor not found');
-      return;
-    }
-    editButton.click();
-    const dialog = await waitFor(() => [...document.querySelectorAll(
-      '[role="dialog"], dialog[open], [aria-modal="true"]',
-    )].find(node => /releases|packages/i.test(normalizedText(node))));
+    let lastClick;
+    const dialog = await waitFor(() => {
+      const openDialog = [...document.querySelectorAll(
+        '[role="dialog"], dialog[open], [aria-modal="true"]',
+      )].find(node => /releases|packages/i.test(normalizedText(node)));
+      if (openDialog) return openDialog;
+
+      // GitHub can render the edit button before React attaches its click handler.
+      const now = Date.now();
+      if (lastClick === undefined || now - lastClick >= 500) {
+        const editButton = findAboutEditButton();
+        if (editButton) {
+          lastClick = now;
+          editButton.click();
+        }
+      }
+      return null;
+    }, 12000);
     if (!dialog) {
-      warnings.push('About dialog did not open');
+      warnings.push(lastClick === undefined ? 'About editor not found' : 'About dialog did not open');
       return;
     }
 
@@ -348,22 +357,38 @@
     const result = readJSON(RESULT_KEY);
     if (result?.repository !== repository) return;
     sessionStorage.removeItem(RESULT_KEY);
+    const hasWarnings = result.warnings.length > 0;
     const notice = document.createElement('div');
-    notice.setAttribute('role', 'status');
-    notice.style.cssText = 'position:fixed;right:20px;bottom:20px;z-index:2147483647;'
-      + 'max-width:360px;padding:14px 18px;border:1px solid #8b949e;'
-      + 'border-radius:8px;background:Canvas;color:CanvasText;'
-      + 'box-shadow:0 5px 25px #0003;font:14px system-ui;';
-    const message = document.createElement('span');
-    message.textContent = result.warnings.length
-      ? 'Fractured attempted your new repository setup. Check: ' + result.warnings.join('; ') + '.'
-      : 'Fractured submitted your new repository preferences. Review Settings to confirm they saved.';
+    notice.style.cssText = 'position:fixed;inset-inline-end:16px;bottom:16px;z-index:2147483647;'
+      + 'box-sizing:border-box;width:min(420px, calc(100% - 32px));'
+      + 'display:flex;align-items:center;gap:16px;padding:16px;'
+      + 'border:1px solid var(--borderColor-default, #d0d7de);'
+      + 'border-inline-start:4px solid ' + (hasWarnings
+        ? 'var(--borderColor-attention-emphasis, #9a6700);'
+        : 'var(--borderColor-success-emphasis, #1a7f37);')
+      + 'border-radius:12px;background:var(--bgColor-overlay, Canvas);'
+      + 'color:var(--fgColor-default, CanvasText);'
+      + 'box-shadow:var(--shadow-floating-medium, 0 8px 24px #0003);font-size:14px;line-height:1.5;';
+
+    const content = document.createElement('div');
+    content.setAttribute('role', 'status');
+    content.style.cssText = 'flex:1;min-width:0;overflow-wrap:anywhere;';
+    const title = document.createElement('strong');
+    title.textContent = hasWarnings ? 'Repository setup needs attention' : 'Repository setup';
+    const message = document.createElement('div');
+    message.style.cssText = 'margin-top:2px;color:var(--fgColor-muted, CanvasText);';
+    message.textContent = hasWarnings
+      ? result.warnings.join('. ') + '.'
+      : 'Fractured submitted your new repository preferences.';
+    content.append(title, message);
+
     const dismiss = document.createElement('button');
     dismiss.type = 'button';
+    dismiss.className = 'btn';
     dismiss.textContent = 'Dismiss';
-    dismiss.style.marginLeft = '10px';
+    dismiss.style.flexShrink = '0';
     dismiss.addEventListener('click', () => notice.remove());
-    notice.append(message, dismiss);
+    notice.append(content, dismiss);
     (document.body || document.documentElement).append(notice);
   }
 
