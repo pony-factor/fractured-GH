@@ -17,6 +17,7 @@ function harness({ getError, setError, invalidateOnSet = false, composerFixture 
   const chrome = {
     runtime: {
       get id() { return runtimeId; },
+      getURL: (path) => `chrome-extension://active-extension/${path}`,
       async sendMessage(message) { messages.push(message); },
     },
     storage: {
@@ -53,90 +54,110 @@ function harness({ getError, setError, invalidateOnSet = false, composerFixture 
   return { ...ctx.bridge, writes, warnings, messages, invalidate: () => { runtimeId = ''; } };
 }
 
-test('activates a picker row with adjacent labels and sends from the remounted composer', async () => {
-  const calls = [];
-  const messages = [];
-  const node = (attributes = {}) => ({
-    getClientRects: () => [{}],
-    getAttribute: (name) => attributes[name] ?? null,
-    closest: () => null,
-  });
-  const chip = node({ 'app-mention-display-name': 'Spellcheck Only' });
-  const send = {
-    ...node({ 'data-testid': 'send-button', 'aria-label': 'Send prompt' }),
-    click() {
-      calls.push('send');
-      assert.match(current.innerText, /"title":"Fix teh draft"/);
-      messages.push({ innerText: '{"title":"Fix the draft","body":"Correct this."}' });
-    },
-  };
-  const clipboardSend = {
-    ...node({ 'aria-label': 'Send from Clipboard' }),
-    id: 'ghrc-clipboard-send',
-    click() { assert.fail('the extension clipboard control must not submit the prompt'); },
-  };
-  const form = {
-    querySelectorAll(selector) {
-      if (selector.includes('app-mention')) return current === replacement ? [chip] : [];
-      if (selector.includes('send-button')) return [send];
-      if (selector.includes('aria-label^="Send"')) return [clipboardSend, send];
-      return [];
-    },
-  };
-  function editor() {
-    return {
-      children: [], innerText: '', isContentEditable: true,
-      closest: () => form,
-      contains: () => false,
-      querySelectorAll: () => [],
-      focus() { assert.equal(this, current); },
+for (const acceptMentionPaste of [false, true]) {
+  test(acceptMentionPaste
+    ? 'pastes the app mention and sends from the remounted composer without a picker suggestion'
+    : 'falls back to the picker and sends from the remounted composer when mention paste is rejected', async () => {
+    const calls = [];
+    const messages = [];
+    const node = (attributes = {}) => ({
+      getClientRects: () => [{}],
+      getAttribute: (name) => attributes[name] ?? null,
+      closest: () => null,
+    });
+    const chip = node({ 'app-mention-display-name': 'Spellcheck Only' });
+    const send = {
+      ...node({ 'data-testid': 'send-button', 'aria-label': 'Send prompt' }),
+      click() {
+        calls.push('send');
+        assert.match(current.innerText, /"title":"Fix teh draft"/);
+        messages.push({ innerText: '{"title":"Fix the draft","body":"Correct this."}' });
+      },
     };
-  }
-  const replacement = editor();
-  let current = editor();
-  let append = false;
-  const row = {
-    ...node(),
-    textContent: 'Spellcheck OnlyCorrect spelling',
-    querySelector: () => ({ textContent: 'Spellcheck Only' }),
-    click() { calls.push('activate'); current = replacement; },
-  };
-  const bridge = harness({ composerFixture: {
-    HTMLTextAreaElement: class {},
-    HTMLInputElement: class {},
-    MutationObserver: class { observe() {} disconnect() {} },
-    fracturedSpellcheckLinks: {
-      protect: (original) => ({ masked: original }),
-      restore: (_draft, result) => result,
-    },
-    document: {
-      documentElement: {},
-      querySelector: () => current,
+    const clipboardSend = {
+      ...node({ 'aria-label': 'Send from Clipboard' }),
+      id: 'ghrc-clipboard-send',
+      click() { assert.fail('the extension clipboard control must not submit the prompt'); },
+    };
+    const form = {
       querySelectorAll(selector) {
-        if (selector.includes('data-message-author-role')) return messages;
-        if (selector.includes('data-mention-list-scroll-area') && current.innerText === '@Spellcheck Only') {
-          return [{ ...node(), querySelectorAll: () => [row] }];
-        }
+        if (selector.includes('app-mention')) return current === replacement ? [chip] : [];
+        if (selector.includes('send-button')) return [send];
+        if (selector.includes('aria-label^="Send"')) return [clipboardSend, send];
         return [];
       },
-      createRange: () => ({
-        selectNodeContents() { append = false; },
-        collapse() { append = true; },
-      }),
-      execCommand(_command, _ui, text) {
-        current.innerText = append ? current.innerText + text : text;
+    };
+    function editor() {
+      return {
+        children: [], innerText: '', isContentEditable: true,
+        closest: () => form,
+        isConnected: true,
+        contains(node) { return node === this; },
+        dispatchEvent(event) {
+          assert.equal(event.type, 'paste');
+          assert.match(event.clipboardData.getData('text/html'), /app-mention-path="app:\/\/plugin_43d792ea86848191ab2ffc62c8fcd3c7"/);
+          assert.equal(event.clipboardData.getData('text/plain'), 'Spellcheck Only ');
+          calls.push('paste');
+          if (acceptMentionPaste) current = replacement;
+        },
+        querySelectorAll: () => [],
+        focus() { assert.equal(this, current); },
+      };
+    }
+    const replacement = editor();
+    let current = editor();
+    let append = false;
+    const row = {
+      ...node(),
+      textContent: 'Spellcheck OnlyCorrect spelling',
+      querySelector: () => ({ textContent: 'Spellcheck Only' }),
+      click() { calls.push('activate'); current = replacement; },
+    };
+    const bridge = harness({ composerFixture: {
+      HTMLTextAreaElement: class {},
+      HTMLInputElement: class {},
+      DataTransfer: class {
+        data = new Map();
+        setData(type, value) { this.data.set(type, value); }
+        getData(type) { return this.data.get(type); }
       },
-    },
-    window: {
-      getSelection: () => ({ removeAllRanges() {}, addRange() {} }),
-      setTimeout(callback, ms) { return setTimeout(callback, ms === 120000 ? ms : 0); },
-      clearTimeout,
-    },
-  } });
-  await bridge.run();
-  assert.deepEqual(calls, ['activate', 'send']);
-  assert.equal(bridge.writes[0].fracturedSpellcheckJobV1.result?.body, 'Correct this.');
-});
+      ClipboardEvent: class {
+        constructor(type, options) { this.type = type; Object.assign(this, options); }
+      },
+      MutationObserver: class { observe() {} disconnect() {} },
+      fracturedSpellcheckLinks: {
+        protect: (original) => ({ masked: original }),
+        restore: (_draft, result) => result,
+      },
+      document: {
+        documentElement: {},
+        querySelector: () => current,
+        querySelectorAll(selector) {
+          if (selector.includes('data-message-author-role')) return messages;
+          if (!acceptMentionPaste && selector.includes('data-mention-list-scroll-area') && current.innerText === '@Spellcheck Only') {
+            return [{ ...node(), querySelectorAll: () => [row] }];
+          }
+          return [];
+        },
+        createRange: () => ({
+          selectNodeContents() { append = false; },
+          collapse() { append = true; },
+        }),
+        execCommand(_command, _ui, text) {
+          current.innerText = append ? current.innerText + text : text;
+        },
+      },
+      window: {
+        getSelection: () => ({ anchorNode: current, removeAllRanges() {}, addRange() {} }),
+        setTimeout(callback, ms) { return setTimeout(callback, ms === 120000 ? ms : 0); },
+        clearTimeout,
+      },
+    } });
+    await bridge.run();
+    assert.deepEqual(calls, acceptMentionPaste ? ['paste', 'send'] : ['paste', 'activate', 'send']);
+    assert.equal(bridge.writes[0].fracturedSpellcheckJobV1.result?.body, 'Correct this.');
+  });
+}
 
 test('writes pending job updates normally while the extension is active', async () => {
   const bridge = harness();
