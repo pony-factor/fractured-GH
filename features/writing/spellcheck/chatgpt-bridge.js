@@ -4,6 +4,8 @@
   const JOB_KEY = 'fracturedSpellcheckJobV1';
   const PARAM = 'fractured-spellcheck';
   const PLUGIN_NAME = 'Spellcheck Only';
+  const PLUGIN_PATH = 'app://plugin_43d792ea86848191ab2ffc62c8fcd3c7';
+  const PLUGIN_ICON_PATH = 'icons/spellcheck-only.jpg';
   const POLL_MS = 100;
   const COMPOSER_TIMEOUT_MS = 30000;
   const MENTION_TIMEOUT_MS = 8000;
@@ -137,8 +139,39 @@
     return controlValue(composer).replace(/\n+$/, '') === text.replace(/\n+$/, '');
   }
 
+  async function pastePluginMention(composer) {
+    if (!composer.isContentEditable || typeof DataTransfer !== 'function'
+      || typeof ClipboardEvent !== 'function') return null;
+    composer.focus({ preventScroll: true });
+    const selection = window.getSelection();
+    if (!selection) return null;
+    const range = document.createRange();
+    range.selectNodeContents(composer);
+    selection.removeAllRanges();
+    selection.addRange(range);
+    // Let the editor synchronize its selection before handling the paste.
+    await pause(50);
+    if (!composer.isConnected || !composer.contains(selection.anchorNode)) return null;
+    const transfer = new DataTransfer();
+    transfer.setData('text/plain', `${PLUGIN_NAME} `);
+    transfer.setData('text/html', `<p><span app-mention-name="spellcheck-only" app-mention-display-name="${PLUGIN_NAME}" app-mention-path="${PLUGIN_PATH}" app-mention-icon="${chrome.runtime.getURL(PLUGIN_ICON_PATH)}" data-prompt-link-href="${PLUGIN_PATH}" data-prompt-link-label="$spellcheck-only" contenteditable="false">${PLUGIN_NAME}</span> </p>`);
+    composer.dispatchEvent(new ClipboardEvent('paste', {
+      bubbles: true, cancelable: true, clipboardData: transfer,
+    }));
+    return waitUntil(() => {
+      const current = composerInput();
+      return current && findPluginMention(current) ? current : null;
+    }, 1000);
+  }
+
   async function activatePlugin(composer) {
-    if (!await replaceComposerText(composer, '@')) return false;
+    if (findPluginMention(composer)) return composer;
+    const pasted = await pastePluginMention(composer);
+    if (pasted) return pasted;
+
+    // Fall back to the picker, using the current editor if paste remounted it.
+    composer = composerInput();
+    if (!composer || !await replaceComposerText(composer, '@')) return null;
 
     composer.focus({ preventScroll: true });
     const selection = window.getSelection();
