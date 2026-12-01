@@ -12,6 +12,9 @@
   const HOLDER_ID = 'fractured-pr-sidebar-toggle-holder';
   const SIDEBARS = '#partial-discussion-sidebar, [data-testid="pr-sidebar"], .discussion-sidebar, [data-testid="issue-viewer-sidebar"], #overview-status-and-details';
   const CONTENT = '.Layout-main, [data-testid="issue-viewer-main"], #discussion_bucket, .discussion-timeline, [data-component="SplitPageLayout.Content"]';
+  const CONVERSATION = '[data-telemetry-action="pull_requests.conversation.region"]';
+  const CHECKS_CARD = `${CONVERSATION} > [class*="CondensedForYouContainer__"]`;
+  const INLINE_ROW = `${CONVERSATION}:has(> #${HOLDER_ID})`;
 
   let enabled = true;
   let collapsed = false;
@@ -29,12 +32,16 @@
     style.id = STYLE_ID;
     style.textContent = [
       '#fractured-pr-sidebar-toggle-holder { display:flex; justify-content:flex-end; margin:0 0 8px; }',
+      `${INLINE_ROW} { display:grid !important; grid-template-columns:minmax(0,1fr) auto; column-gap:8px !important; }`,
+      `${INLINE_ROW} > * { grid-column:1 / -1; }`,
+      `${CHECKS_CARD}:has(+ #${HOLDER_ID}) { grid-column:1; min-width:0; }`,
+      `${INLINE_ROW} > #${HOLDER_ID} { grid-column:2; align-self:center; margin:0; }`,
       '#fractured-pr-sidebar-toggle-holder button { display:inline-flex; align-items:center; justify-content:center; box-sizing:border-box; width:32px; height:32px; padding:6px; border:1px solid var(--borderColor-default,var(--color-border-default,#30363d)); border-radius:6px; background:var(--bgColor-default,var(--color-canvas-default,#0d1117)); color:var(--fgColor-default,var(--color-fg-default,#f0f6fc)); cursor:pointer; }',
       '#fractured-pr-sidebar-toggle-holder button:hover { background:var(--bgColor-muted,var(--color-canvas-subtle,#161b22)); }',
       '#fractured-pr-sidebar-toggle-holder button:focus-visible { outline:2px solid var(--focus-outlineColor,#0969da); outline-offset:2px; }',
       '#fractured-pr-sidebar-toggle-holder svg { width:16px; height:16px; fill:none; stroke:currentColor; stroke-width:1.6; stroke-linecap:round; }',
       'html[data-fractured-pr-sidebar-collapsed="true"] [data-fractured-pr-sidebar-column] { display:none !important; }',
-      'html[data-fractured-pr-sidebar-collapsed="true"] [data-fractured-pr-sidebar-layout] { grid-template-columns:minmax(0,1fr) !important; --Layout-sidebar-width:0px; }',
+      'html[data-fractured-pr-sidebar-collapsed="true"] [data-fractured-pr-sidebar-layout] { grid-template-columns:minmax(0,1fr) !important; --Layout-sidebar-width:0px; box-sizing:border-box; width:100%; max-width:75rem !important; margin-inline:auto !important; }',
       'html[data-fractured-pr-sidebar-collapsed="true"] [data-fractured-pr-sidebar-main] { grid-column:1 / -1 !important; flex:1 1 100% !important; width:100% !important; min-width:0 !important; max-width:none !important; }',
       'html[data-fractured-pr-sidebar-collapsed="true"] [data-fractured-pr-sidebar-width], html[data-fractured-pr-sidebar-collapsed="true"] [data-fractured-pr-sidebar-main] :is(#discussion_bucket,.discussion-timeline) { max-width:none !important; width:100% !important; }',
       'html[data-fractured-pr-sidebar-collapsed="true"] [data-fractured-pr-sidebar-main] > [class*="prc-PageLayout-Content-"] { max-width:none !important; width:100% !important; }',
@@ -108,6 +115,15 @@
     return { holder, button };
   }
 
+  function placeToggle({ main, holder }) {
+    const checksCard = main.querySelector(CHECKS_CARD);
+    if (checksCard) {
+      if (holder.previousElementSibling !== checksCard) checksCard.after(holder);
+    } else if (main.firstElementChild !== holder) {
+      main.prepend(holder);
+    }
+  }
+
   function render() {
     queued = false;
     if (!enabled || !onConversation()) {
@@ -119,22 +135,19 @@
       clearActive();
       return;
     }
-    if (active && active.layout === columns.layout
-      && active.column === columns.column && active.main === columns.main
-      && active.holder.isConnected) {
-      applyState();
-      return;
+    if (!active || active.layout !== columns.layout
+      || active.column !== columns.column || active.main !== columns.main) {
+      clearActive();
+      ensureStyle();
+      const { holder, button } = createToggle();
+      const wide = columns.layout.closest('.container-xl, .container-lg, .container-md');
+      columns.layout.setAttribute(LAYOUT_ATTR, '');
+      columns.column.setAttribute(COLUMN_ATTR, '');
+      columns.main.setAttribute(MAIN_ATTR, '');
+      if (wide) wide.setAttribute(WIDTH_ATTR, '');
+      active = { ...columns, holder, button, wide };
     }
-    clearActive();
-    ensureStyle();
-    const { holder, button } = createToggle();
-    const wide = columns.layout.closest('.container-xl, .container-lg, .container-md');
-    columns.layout.setAttribute(LAYOUT_ATTR, '');
-    columns.column.setAttribute(COLUMN_ATTR, '');
-    columns.main.setAttribute(MAIN_ATTR, '');
-    if (wide) wide.setAttribute(WIDTH_ATTR, '');
-    columns.main.prepend(holder);
-    active = { ...columns, holder, button, wide };
+    placeToggle(active);
     applyState();
   }
 

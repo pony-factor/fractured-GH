@@ -32,9 +32,22 @@ function setup({ modern = false } = {}) {
       this.children.push(child);
     }
     prepend(child) {
+      child.remove();
       child.parentElement = this;
       child.isConnected = true;
       this.children.unshift(child);
+    }
+    after(sibling) {
+      sibling.remove();
+      const parent = this.parentElement;
+      sibling.parentElement = parent;
+      sibling.isConnected = true;
+      parent.children.splice(parent.children.indexOf(this) + 1, 0, sibling);
+    }
+    get firstElementChild() { return this.children[0]; }
+    get previousElementSibling() {
+      const siblings = this.parentElement?.children;
+      return siblings?.[siblings.indexOf(this) - 1];
     }
     setAttribute(key, value) { this.attrs.set(key, value); }
     getAttribute(key) { return this.attrs.get(key); }
@@ -48,6 +61,7 @@ function setup({ modern = false } = {}) {
       if (this.parentElement) {
         this.parentElement.children = this.parentElement.children.filter(c => c !== this);
       }
+      this.parentElement = null;
       this.isConnected = false;
     }
   }
@@ -58,6 +72,9 @@ function setup({ modern = false } = {}) {
   layout.append(main);
   layout.append(column);
   column.append(sidebar);
+  let checksCard;
+  main.querySelector = selector => selector.includes('CondensedForYouContainer__')
+    ? checksCard : null;
   if (modern) {
     const pane = new Element();
     column.children = [];
@@ -122,6 +139,17 @@ function setup({ modern = false } = {}) {
     },
     async rerender() { mutationCallback?.(); await Promise.resolve(); },
     observing() { return Boolean(observer); },
+    addChecksCard() {
+      const conversation = new Element();
+      checksCard = new Element();
+      main.append(conversation);
+      conversation.append(checksCard);
+      return checksCard;
+    },
+    removeChecksCard() {
+      checksCard.parentElement.remove();
+      checksCard = null;
+    },
   };
 }
 
@@ -184,4 +212,24 @@ test('the overview status heading locates the full Primer pane and its content s
   assert.equal(app.main.children.length, 1);
   await app.click();
   assert.equal(app.root.getAttribute('data-fractured-pr-sidebar-collapsed'), undefined);
+});
+
+test('the existing toggle follows the checks card as the overview updates', async () => {
+  const app = setup({ modern: true });
+  await app.settle();
+  const holder = app.main.firstElementChild;
+  const card = app.addChecksCard();
+  await app.rerender();
+  assert.deepEqual(card.parentElement.children, [card, holder]);
+  await app.rerender();
+  assert.deepEqual(card.parentElement.children, [card, holder]);
+
+  app.removeChecksCard();
+  const replacement = app.addChecksCard();
+  await app.rerender();
+  assert.deepEqual(replacement.parentElement.children, [replacement, holder]);
+
+  app.removeChecksCard();
+  await app.rerender();
+  assert.equal(app.main.firstElementChild, holder);
 });
