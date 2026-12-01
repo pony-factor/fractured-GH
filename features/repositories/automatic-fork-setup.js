@@ -244,17 +244,26 @@
   }
 
   async function configureAbout(warnings) {
-    const editButton = await waitFor(findAboutEditButton);
-    if (!editButton) {
-      warnings.push('About editor not found');
-      return;
-    }
-    editButton.click();
-    const dialog = await waitFor(() => [...document.querySelectorAll(
-      '[role="dialog"], dialog[open], [aria-modal="true"]',
-    )].find(node => /releases|packages/i.test(normalizedText(node))));
+    let lastClick;
+    const dialog = await waitFor(() => {
+      const openDialog = [...document.querySelectorAll(
+        '[role="dialog"], dialog[open], [aria-modal="true"]',
+      )].find(node => /releases|packages/i.test(normalizedText(node)));
+      if (openDialog) return openDialog;
+
+      // GitHub can render the edit button before React attaches its click handler.
+      const now = Date.now();
+      if (lastClick === undefined || now - lastClick >= 500) {
+        const editButton = findAboutEditButton();
+        if (editButton) {
+          lastClick = now;
+          editButton.click();
+        }
+      }
+      return null;
+    }, 12000);
     if (!dialog) {
-      warnings.push('About dialog did not open');
+      warnings.push(lastClick === undefined ? 'About editor not found' : 'About dialog did not open');
       return;
     }
 
