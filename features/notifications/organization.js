@@ -102,7 +102,10 @@
   }
 
   function copySafeControlAttributes(source, target) {
-    target.className = source.className;
+    // GitHub's unread class draws a dot on the inbox button with ::before.
+    target.className = source.className.split(/\s+/)
+      .filter((name) => !name.includes('notificationIndicator'))
+      .join(' ');
 
     for (const attribute of ['role', 'tabindex']) {
       if (source.hasAttribute(attribute)) {
