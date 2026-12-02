@@ -62,6 +62,7 @@
         "features/repositories/hide-social-actions.js",
         "features/notifications/organization.js",
         "features/notifications/main-inbox.js",
+        "features/notifications/shelf-done.js",
         "features/notifications/mute-accounts-inbox.js",
         "features/interface/relative-times.js",
         "features/commits/title-emojis.js",
