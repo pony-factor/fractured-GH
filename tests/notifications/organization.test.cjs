@@ -9,7 +9,7 @@ const settle = () => new Promise((resolve) => setImmediate(resolve));
 const response = (unread) => ({ ok: true, text: async () => unread ? 'unread' : 'empty' });
 const unreadAttribute = 'data-fractured-github-organization-unread';
 
-async function startFeature(fetch, { notificationsPage = false, dotColor = '' } = {}) {
+async function startFeature(fetch, { notificationsPage = false, dotColor = '', nativeClass = 'native-inbox-button' } = {}) {
   let settings = {
     organizationNotificationInboxesEnabled: true,
     notificationOrganizations: ['Acme'],
@@ -53,7 +53,7 @@ async function startFeature(fetch, { notificationsPage = false, dotColor = '' } 
     addEventListener: (name, callback) => { events[name] = callback; },
   };
   const defaultControl = new Anchor();
-  defaultControl.className = 'native-inbox-button';
+  defaultControl.className = nativeClass;
   defaultControl.parentNode = { insertBefore(control) { control.parentNode = this; controls.push(control); } };
   const breadcrumb = new Anchor();
   breadcrumb.className = 'breadcrumb-link';
@@ -133,11 +133,20 @@ test('an initial network failure still shows organization logos without unread d
 });
 
 test('shows every organization in settings order and dots only those with unread items', async () => {
-  const feature = await startFeature(async (url) => response(url.searchParams.get('query') === 'org:Other is:unread'));
+  const feature = await startFeature(
+    async (url) => response(url.searchParams.get('query') === 'org:Other is:unread'),
+    { nativeClass: 'native-inbox-button AppHeader-notificationIndicator__abc header-action' },
+  );
   await feature.change({ notificationOrganizations: ['Acme', 'Other'] });
   assert.deepEqual(feature.controls.map((control) => [
     new URL(control.href).searchParams.get('query'), control.hasAttribute(unreadAttribute),
   ]), [['org:Acme', false], ['org:Other', true]]);
+  for (const control of feature.controls) {
+    assert.equal(control.className, 'native-inbox-button header-action');
+  }
+  const dotAttribute = 'data-fractured-github-organization-dot';
+  assert.equal(feature.controls[0].children.some((child) => child.hasAttribute(dotAttribute)), false);
+  assert.equal(feature.controls[1].children.filter((child) => child.hasAttribute(dotAttribute)).length, 1);
 });
 
 test('uses the native inbox button instead of the Notifications breadcrumb', async () => {
