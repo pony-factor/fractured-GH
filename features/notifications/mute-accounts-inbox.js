@@ -121,6 +121,13 @@
     return route.commits.slice(first + 1, last + 1).map((commit) => normalizeAccount(commit?.actorLogin));
   }
 
+  function singleCommitRangeActors(data, { base, head }) {
+    const commit = data?.payload?.commitRoute?.commit;
+    if (commit?.oid !== head || !Array.isArray(commit.parents)
+      || commit.parents.length !== 1 || commit.parents[0] !== base) return [];
+    return [normalizeAccount(commit.authors?.[0]?.login), normalizeAccount(commit.committer?.login)];
+  }
+
   function commentAuthor(page, id) {
     const comment = page.getElementById(id);
     const link = comment?.querySelector('.timeline-comment-header a.author[href]');
@@ -203,6 +210,14 @@
     return null;
   }
 
+  async function fetchActivityData(path) {
+    const response = await window.fetch(path, {
+      credentials: 'same-origin', redirect: 'manual',
+      headers: { Accept: 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
+    });
+    return response.ok ? response.json() : null;
+  }
+
   async function fetchActivityActors(activity, timestamp) {
     try {
       let path = activity.path;
@@ -213,13 +228,14 @@
         const query = new URLSearchParams({ since: new Date(time - MIN_RETRY_MS).toISOString() });
         path += '/page_data/catch_up?' + query;
       }
-      const response = await window.fetch(path, {
-        credentials: 'same-origin', redirect: 'manual',
-        headers: { Accept: 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
-      });
-      if (!response.ok) return [];
-      const data = await response.json();
-      return activity.kind === 'merge' ? [mergeActor(data, activity.id)] : commitActors(data, activity);
+      const data = await fetchActivityData(path);
+      if (activity.kind === 'merge') return [mergeActor(data, activity.id)];
+      const actors = commitActors(data, activity);
+      if (actors.length || activity.kind !== 'changes' || !activity.base) return actors;
+      // GitHub can redirect the range to an HTML page. Verify a one-commit
+      // range from the head commit and its sole parent instead.
+      const repository = activity.path.split('/').slice(0, 3).join('/');
+      return singleCommitRangeActors(await fetchActivityData(repository + '/commit/' + activity.head), activity);
     } catch {
       return [];
     }
@@ -235,8 +251,13 @@
     return result;
   }
 
-  async function matchesMutedNotification(row, accounts) {
+  function signedInAccount() {
+    return normalizeAccount(document.querySelector('meta[name="user-login"]')?.content);
+  }
+
+  async function matchesMutedNotification(row, accounts, viewer) {
     if (isSaved(row)) return false;
+    const matchesActor = (actor) => Boolean(actor) && (actor === viewer || isMutedActor(actor, accounts));
     const url = notificationLink(row);
     const activity = pullRequestActivity(url);
     if (activity) {
@@ -244,15 +265,15 @@
       const key = url.pathname + url.hash + ':' + timestamp;
       const actors = await lookupActors(key, () => fetchActivityActors(activity, timestamp));
       return url.href === notificationLink(row)?.href && timestamp === notificationTime(row) && !isSaved(row)
-        && actors.length > 0 && actors.every((actor) => isMutedActor(actor, accounts));
+        && actors.length > 0 && actors.every(matchesActor);
     }
     const comment = notificationComment(url);
     if (!comment) return isMutedAccountNotification(row, accounts);
-    if (!visibleParticipants(row).some((actor) => isMutedActor(actor, accounts))) return false;
+    if (!visibleParticipants(row).some(matchesActor)) return false;
     const author = await lookupActors(url.pathname + url.hash, () => fetchCommentAuthor(comment));
     const current = notificationComment(notificationLink(row));
     return current?.id === comment.id && current.path === comment.path && !isSaved(row)
-      && (author ? isMutedActor(author, accounts) : isMutedAccountNotification(row, accounts));
+      && (author ? matchesActor(author) : isMutedAccountNotification(row, accounts));
   }
 
   function notificationTime(row) {
@@ -274,14 +295,15 @@
   }
 
   async function checkVisibleInbox() {
-    if (!mutedAccounts.size || !isInbox(window.location)) return;
+    const viewer = signedInAccount();
+    if ((!mutedAccounts.size && !viewer) || !isInbox(window.location)) return;
     const accounts = mutedAccounts;
     const pageUrl = window.location.href;
     for (const row of document.querySelectorAll(ROW_SELECTOR)) {
       if (accounts !== mutedAccounts || pageUrl !== window.location.href) return;
       const key = attemptKey(row);
-      if (!key || !await matchesMutedNotification(row, accounts)) continue;
-      if (accounts !== mutedAccounts || pageUrl !== window.location.href) return;
+      if (!key || !await matchesMutedNotification(row, accounts, viewer)) continue;
+      if (accounts !== mutedAccounts || pageUrl !== window.location.href || viewer !== signedInAccount()) return;
       if (row.isConnected === false || attemptKey(row) !== key) continue;
       const button = doneButton(row);
       if (!button || !mayAttempt(row)) continue;
@@ -297,7 +319,8 @@
   }
 
   async function pollInbox() {
-    if (!mutedAccounts.size || polling || document.hidden || window.location.hostname !== 'github.com'
+    const viewer = signedInAccount();
+    if ((!mutedAccounts.size && !viewer) || polling || document.hidden || window.location.hostname !== 'github.com'
       || isInbox(window.location)) return;
     polling = true;
     try {
@@ -313,8 +336,8 @@
       for (const row of page.querySelectorAll(ROW_SELECTOR)) {
         if (completed >= MAX_DONE_PER_POLL) break;
         if (accounts !== mutedAccounts) break;
-        if (!await matchesMutedNotification(row, accounts)) continue;
-        if (accounts !== mutedAccounts || isInbox(window.location)) break;
+        if (!await matchesMutedNotification(row, accounts, viewer)) continue;
+        if (accounts !== mutedAccounts || isInbox(window.location) || viewer !== signedInAccount()) break;
         const body = createDoneRequest(row, page);
         if (!body || !mayAttempt(row)) continue;
         const result = await window.fetch(DONE_PATH, {
@@ -348,7 +371,7 @@
         .map(normalizeAccount).filter(Boolean),
     );
     scheduleRefresh();
-    if (mutedAccounts.size) void pollInbox();
+    void pollInbox();
   }
 
   chrome.storage.onChanged.addListener((changes, area) => {
