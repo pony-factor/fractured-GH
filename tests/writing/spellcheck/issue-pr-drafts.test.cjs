@@ -11,7 +11,7 @@ const source = fs.readFileSync(
 function setup({
   pathname, search = '', submit = 'Comment', bodySelector = 'textarea[name="comment[body]"]',
   draft = false, secondSubmit = null, publishedControls = false, toolbarLayout = 'block',
-  otherFooterContent = false, hostname = 'github.com',
+  otherFooterContent = false, hostname = 'github.com', commit = false,
 }) {
   const events = {};
   const enhancers = [];
@@ -38,7 +38,11 @@ function setup({
     setAttribute(name, value) { this.attributes[name] = value; }
     hasAttribute(name) { return Object.hasOwn(this.attributes, name); }
     addEventListener() {}
-    closest(selector) { return selector === 'form, [role="dialog"]' ? this.form : null; }
+    closest(selector) {
+      if (selector === 'form, dialog, [role="dialog"]') return this.form;
+      if (commit && selector === 'dialog, [role="dialog"]') return this.form || form;
+      return null;
+    }
     before(actions) {
       if (actions.className !== 'fractured-spellcheck-actions') return;
       assert.ok(this.form, 'published comment controls must never be enhanced');
@@ -54,6 +58,8 @@ function setup({
       // Only the composer form contains the draft fields. Published comment
       // cards and unrelated ancestors must not pretend to own that textarea.
       if (this !== form) return [];
+      if (commit && selector === 'input[type="text"], input:not([type])') return [title];
+      if (commit && selector === 'textarea[placeholder*="extended description" i]') return [body];
       if (draft && selector === 'input[name="issue[title]"]') return [title];
       if (draft && selector === 'textarea[name="issue[body]"]') return [body];
       if (!draft && selector === bodySelector) return [body];
@@ -139,6 +145,20 @@ test('adds spellcheck to a newly composed PR conversation comment', () => {
   assert.equal(app.enhancers[0].title, 'Spellcheck this comment');
   app.events['turbo:load']();
   assert.equal(app.enhancers.length, 1, 'navigation does not create duplicate buttons');
+});
+
+test('adds only Spellcheck Only to the file editor commit dialog', () => {
+  const pathname = '/stellar/stellar-docs/edit/main/docs/getting-started.mdx';
+  const app = setup({ pathname, submit: 'Commit changes', commit: true });
+  assert.equal(app.enhancers.length, 1);
+  assert.equal(app.enhancers[0].title, 'Spellcheck Only');
+  assert.deepEqual(app.actions.children.map((node) => node.className), [
+    'fractured-spellcheck-enhancer',
+  ]);
+  assert.equal(setup({ pathname, submit: 'Commit changes' }).enhancers.length, 0);
+  assert.equal(setup({
+    pathname: '/stellar/stellar-docs/pull/1', submit: 'Commit changes', commit: true,
+  }).enhancers.length, 0);
 });
 
 test('supports new inline review comments and review submissions', () => {

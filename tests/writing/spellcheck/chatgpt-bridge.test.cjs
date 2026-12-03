@@ -316,6 +316,7 @@ test('preserves spellcheck-only instructions for titled drafts and comments', ()
   for (const job of [
     { kind: 'draft', original: { title: 'Existing title', body: 'Bodi' } },
     { kind: 'comment', original: { title: '', body: 'Commment text' } },
+    { kind: 'commit', original: { title: '', body: 'Committ description' } },
     { kind: 'draft', original: { title: '', body: '   ' } },
   ]) {
     assert.equal(bridge.shouldGenerateTitle(job), false);
