@@ -3,6 +3,7 @@ const assert = require('node:assert/strict');
 const {
   forkSource, newRepositoryOwner, creationIntent, repositoryRoot,
   matchesNewFork, matchesNewRepository, labelMatches, findAboutDescription,
+  findCreationName, matchesCreationNavigation,
 } = require('../../features/repositories/automatic-fork-setup.js');
 
 test('only recognizes GitHub fork creation routes', () => {
@@ -83,6 +84,30 @@ test('captures repository creation by name and organization when known', () => {
   assert.equal(creationIntent('/new', ''), null);
   assert.equal(creationIntent('/new', '../invalid/name'), null);
   assert.equal(creationIntent('/elsewhere', 'repo'), null);
+});
+
+test('reads a repository name field with a generated ID from its associated label', () => {
+  const field = { value: 'transcripts', matches: selector => selector === 'input[type="text"]' };
+  const form = {
+    querySelector: () => null,
+    querySelectorAll: () => [
+      { textContent: 'Repository description', control: field },
+      { textContent: 'Repository name *', control: field },
+    ],
+  };
+  assert.equal(findCreationName(form), field);
+  assert.equal(findCreationName({ ...form, querySelectorAll: () => [] }), undefined);
+});
+
+test('accepts the prior same-origin creation URL when the redirect omits its referrer', () => {
+  const page = { origin: 'https://github.com', referrer: '' };
+  const path = '/new';
+  assert.equal(matchesCreationNavigation({ ...page, previousUrl: 'https://github.com/new?owner=team' }, path), true);
+  assert.equal(matchesCreationNavigation({ ...page, referrer: 'https://github.com/new' }, path), true);
+  assert.equal(matchesCreationNavigation({ ...page, submittedHere: true }, path), true);
+  assert.equal(matchesCreationNavigation({ ...page, previousUrl: 'https://example.com/new' }, path), false);
+  assert.equal(matchesCreationNavigation({ ...page, previousUrl: 'https://github.com/team/repo' }, path), false);
+  assert.equal(matchesCreationNavigation(page, path), false);
 });
 
 test('only accepts a fresh non-fork repository with the expected name and owner', () => {

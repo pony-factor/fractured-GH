@@ -72,6 +72,26 @@
     return label === expected || label.startsWith(expected + ' ');
   }
 
+  function findCreationName(container) {
+    return container.querySelector(NAME_SELECTOR)
+      || [...container.querySelectorAll('label')].find(label =>
+        /^repository name\s*\**$/i.test(normalizedText(label))
+        && label.control?.matches('input[type="text"]'),
+      )?.control;
+  }
+
+  function matchesCreationNavigation(page, creationPath) {
+    if (page.submittedHere) return true;
+    return [page.referrer, page.previousUrl].some(url => {
+      try {
+        const previous = new URL(url);
+        return previous.origin === page.origin && previous.pathname === creationPath;
+      } catch {
+        return false;
+      }
+    });
+  }
+
   function findAboutDescription(dialog) {
     const field = dialog.querySelector(
       'textarea[name*="description" i], input[name*="description" i], #repository_description',
@@ -107,7 +127,7 @@
     module.exports = {
       forkSource, newRepositoryOwner, creationIntent, repositoryRoot,
       matchesNewFork, matchesNewRepository, matchesPrivateCreation, labelMatches,
-      findAboutDescription, setCheckbox,
+      findCreationName, matchesCreationNavigation, findAboutDescription, setCheckbox,
     };
     return;
   }
@@ -136,13 +156,9 @@
     sessionStorage.setItem(PENDING_KEY, JSON.stringify(item));
   }
 
-  function creationName() {
-    return document.querySelector(NAME_SELECTOR)?.value;
-  }
-
-  function recordCreationIntent() {
+  function recordCreationIntent(container = document) {
     if (!enabled) return;
-    const intent = creationIntent(location.pathname, creationName());
+    const intent = creationIntent(location.pathname, findCreationName(container)?.value);
     if (!intent) return;
     submittedHere = true;
     savePending({ ...intent, creationPath: location.pathname,
@@ -172,8 +188,7 @@
 
   function handleCreationSubmit(event) {
     if (event.target?.tagName?.toLowerCase() !== 'form') return;
-    if (forkSource(location.pathname)
-      || event.target.querySelector(NAME_SELECTOR)) recordCreationIntent();
+    recordCreationIntent(event.target);
   }
 
   function handleCreationClick(event) {
@@ -247,8 +262,9 @@
     let lastClick;
     const dialog = await waitFor(() => {
       const openDialog = [...document.querySelectorAll(
-        '[role="dialog"], dialog[open], [aria-modal="true"]',
-      )].find(node => /releases|packages/i.test(normalizedText(node)));
+        '[role="dialog"], dialog, [aria-modal="true"]',
+      )].find(node => node.getClientRects().length
+        && /releases|packages/i.test(normalizedText(node)));
       if (openDialog) return openDialog;
 
       // GitHub can render the edit button before React attaches its click handler.
@@ -392,37 +408,48 @@
     (document.body || document.documentElement).append(notice);
   }
 
+  function hasCreationNavigation(pending) {
+    const activation = window.navigation?.activation;
+    return matchesCreationNavigation({
+      submittedHere,
+      origin: location.origin,
+      referrer: document.referrer,
+      previousUrl: activation?.navigationType === 'push' ? activation.from?.url : undefined,
+    }, pending.creationPath);
+  }
+
   function privateCreationPage(repository, pending) {
     const meta = name => document.querySelector('meta[name="' + name + '"]')?.content;
-    let fromCreation = submittedHere;
-    try {
-      const referrer = new URL(document.referrer);
-      fromCreation ||= referrer.origin === location.origin
-        && referrer.pathname === pending.creationPath;
-    } catch { /* No creation referrer: fail closed. */ }
     return matchesPrivateCreation(repository, pending, {
       repository: meta('octolytics-dimension-repository_nwo'),
       isPrivate: meta('octolytics-dimension-repository_private'),
       isFork: meta('octolytics-dimension-repository_is_fork'),
       canEdit: Boolean(findAboutEditButton()
-        || document.querySelector('a[href="/' + repository + '/settings"]')), fromCreation,
+        || document.querySelector('a[href="/' + repository + '/settings"]')),
+      fromCreation: hasCreationNavigation(pending),
     });
   }
 
   async function validateCreation(repository, pending) {
+    if (pending.kind === 'repository' && hasCreationNavigation(pending)
+      && document.querySelector('meta[name="octolytics-dimension-repository_private"][content="true"]')) {
+      // The anonymous API cannot see private repositories. The settings tab
+      // or About edit control can appear after the initial page metadata.
+      return Boolean(await waitFor(() => privateCreationPage(repository, pending), 4000));
+    }
+
     try {
       const response = await fetch(
         'https://api.github.com/repos/' + repository.split('/').map(encodeURIComponent).join('/'),
         { credentials: 'omit', headers: { Accept: 'application/vnd.github+json' } },
       );
-      if (response.status === 404) return privateCreationPage(repository, pending);
       if (!response.ok) return false;
       const metadata = await response.json();
       return pending.kind === 'repository'
         ? matchesNewRepository(metadata, pending)
         : matchesNewFork(metadata, pending.source);
     } catch {
-      return privateCreationPage(repository, pending);
+      return false;
     }
   }
 
