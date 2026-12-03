@@ -134,6 +134,7 @@ test('uses native Done for muted comment authors, mergers and commit ranges in a
     row(lindsey, { id: '139', href: directCommit + '?notification_referrer_id=NT_example#commitcomment-1' }),
   ];
   let settings = { mutedInboxAccounts: [] };
+  let viewer = '';
   const handlers = {};
   const timers = new Map();
   let id = 0;
@@ -142,6 +143,7 @@ test('uses native Done for muted comment authors, mergers and commit ranges in a
   const document = {
     documentElement: {},
     hidden: false,
+    querySelector: (selector) => selector === 'meta[name="user-login"]' ? { content: viewer } : null,
     querySelectorAll: () => rows,
     addEventListener: (name, fn) => { handlers[name] = fn; },
   };
@@ -152,6 +154,12 @@ test('uses native Done for muted comment authors, mergers and commit ranges in a
     setInterval() {},
     async fetch(url, settings) {
       fetched.push([url, settings.credentials]);
+      if (url.startsWith('/stellar/stellar-docs/pull/3243/changes/')) return { ok: false };
+      if (url.startsWith('/stellar/stellar-docs/commit/')) {
+        return { ok: true, json: async () => ({ payload: { commitRoute: {
+          commit: { oid: head, parents: [base], authors: [{ login: 'Viewer' }, { login: 'codex' }], committer: { login: 'Viewer' } },
+        } } }) };
+      }
       if (settings.headers?.Accept === 'application/json' && url === directCommit) {
         return { ok: true, json: async () => ({ payload: { commitRoute: {
           commit: { oid: head, authors: [{ login: 'lindsey-pony[bot]' }] },
@@ -234,4 +242,17 @@ test('uses native Done for muted comment authors, mergers and commit ranges in a
   await flush();
   await runTimers();
   assert.deepEqual(rows.map((r) => r.checkedButton.clicks), [...expected, 0]);
+
+  viewer = 'Viewer';
+  const participants = ['/viewer', '/apps/mintlify', '/starlight-pony'];
+  const stellarRange = '/stellar/stellar-docs/pull/3243/changes/';
+  const referrer = '?notification_referrer_id=NT_example';
+  const ownCommit = row(participants, { id: '140', href: stellarRange + base + '..' + head + referrer });
+  const unverifiedRange = row(participants, { id: '141', href: stellarRange + 'd'.repeat(40) + '..' + head + referrer });
+  const participantOnly = row(['/viewer'], { id: '142' });
+  const saved = row(participants, { id: '143', saved: true, href: stellarRange + base + '..' + head + referrer });
+  rows.push(ownCommit, unverifiedRange, participantOnly, saved);
+  handlers['turbo:load']();
+  await runTimers();
+  assert.deepEqual(rows.slice(-4).map((r) => r.checkedButton.clicks), [1, 0, 0, 0]);
 });
