@@ -251,7 +251,7 @@
   let polling = false;
   const attempted = new Map();
   const actorLookups = new Map();
-  const cleanupAttempts = new Set();
+  let cleanupAttempts = new WeakMap();
 
   async function fetchCommentAuthor({ path, id }) {
     try {
@@ -363,6 +363,16 @@
     return data && JSON.parse(data)?.payload?.pullRequestsLayoutRoute;
   }
 
+  function showBranchCleanup(row) {
+    if (row.querySelector('[data-fractured-branch-cleanup]')) return;
+    const status = document.createElement('span');
+    status.className = 'color-fg-muted text-small ml-2';
+    status.setAttribute('role', 'status');
+    status.setAttribute('data-fractured-branch-cleanup', '');
+    status.textContent = 'Fractured deleted the branch';
+    row.querySelector('a[href*="notification_referrer_id="]')?.after(status);
+  }
+
   async function cleanInboxBranch(row, viewer) {
     const settings = cleanupAuthors;
     if (!settings || !viewer || isSaved(row) || !window.navigator?.locks) return;
@@ -370,8 +380,8 @@
     const activity = pullRequestActivity(url);
     if (activity?.kind !== 'merge') return;
     const key = 'fracturedDeletedBranch:' + viewer + ':' + activity.path + ':' + activity.id;
-    if (cleanupAttempts.has(key)) return;
-    cleanupAttempts.add(key);
+    if (cleanupAttempts.get(row) === key) return;
+    cleanupAttempts.set(row, key);
     const timestamp = notificationTime(row);
     const pageUrl = window.location.href;
     const current = () => cleanupAuthors === settings && isInbox(window.location)
@@ -379,19 +389,18 @@
       && row.isConnected && !isSaved(row) && notificationLink(row)?.href === url.href;
     try {
       await window.navigator.locks.request('fractured-merged-branch-cleanup', async () => {
-        if (!current() || (await chrome.storage.local.get(key))[key]) return;
+        if (!current()) return;
+        if ((await chrome.storage.local.get(key))[key]) {
+          if (current()) showBranchCleanup(row);
+          return;
+        }
         const deleted = await cleanMergedBranch({
           activity, timestamp, authors: new Set([viewer, ...settings]),
           fetchPage: fetchCleanupPage, readLayout: readPullLayout, current,
         });
         if (!deleted) return;
         await chrome.storage.local.set({ [key]: true });
-        if (!current()) return;
-        const status = document.createElement('span');
-        status.className = 'color-fg-muted text-small ml-2';
-        status.setAttribute('role', 'status');
-        status.textContent = 'Branch deleted';
-        row.querySelector('a[href*="notification_referrer_id="]')?.after(status);
+        if (current()) showBranchCleanup(row);
       });
     } catch {
       // Leave the notification unchanged when GitHub cannot verify or delete its branch.
@@ -495,7 +504,7 @@
       ? (Array.isArray(settings.mergedBranchCleanupAuthors) ? settings.mergedBranchCleanupAuthors : [])
         .map(normalizeAccount).filter(Boolean)
       : null;
-    cleanupAttempts.clear();
+    cleanupAttempts = new WeakMap();
     scheduleRefresh();
     void pollInbox();
   }
