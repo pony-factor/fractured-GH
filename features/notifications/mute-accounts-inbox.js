@@ -367,6 +367,19 @@
     if (row.querySelector('[data-fractured-branch-cleanup]')) return;
     const status = document.createElement('span');
     status.className = 'color-fg-muted text-small ml-2';
+    Object.assign(status.style, {
+      display: 'inline-flex',
+      alignSelf: 'center',
+      alignItems: 'center',
+      flexShrink: '0',
+      maxInlineSize: '45%',
+      padding: '2px 8px',
+      border: '1px solid var(--borderColor-muted, var(--color-border-muted))',
+      borderRadius: '999px',
+      backgroundColor: 'var(--bgColor-neutral-muted, var(--color-neutral-muted))',
+      lineHeight: '1.25',
+      textAlign: 'center',
+    });
     status.setAttribute('role', 'status');
     status.setAttribute('data-fractured-branch-cleanup', '');
     status.textContent = 'Fractured deleted the branch';
