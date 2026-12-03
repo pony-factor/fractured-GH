@@ -9,7 +9,7 @@ const source = fs.readFileSync(
 );
 const instrumented = source.replace(
   '  const observer = new MutationObserver(scheduleScan);',
-  '  globalThis.__testUndo = { showSidebar, undoSpellcheck };\n  const observer = new MutationObserver(scheduleScan);',
+  '  globalThis.__testUndo = { showSidebar, undoSpellcheck, setSidebarFields: fields => { sidebarFields = fields; } };\n  const observer = new MutationObserver(scheduleScan);',
 );
 
 function setup({ confirm = false } = {}) {
@@ -24,7 +24,16 @@ function setup({ confirm = false } = {}) {
   class Node {
     constructor() { this.children = []; this.handlers = {}; this.className = ''; this.attributes = new Map(); }
     setAttribute(name, value) { this.attributes.set(name, String(value)); }
-    append(...nodes) { this.children.push(...nodes); }
+    append(...nodes) {
+      for (const node of nodes) {
+        if (node.parentElement) {
+          const siblings = node.parentElement.children;
+          siblings.splice(siblings.indexOf(node), 1);
+        }
+        this.children.push(node);
+        node.parentElement = this;
+      }
+    }
     replaceChildren(...nodes) { this.children = nodes; }
     addEventListener(type, listener) { this.handlers[type] = listener; }
   }
@@ -34,7 +43,7 @@ function setup({ confirm = false } = {}) {
   aside.querySelector = selector => selector === '.fractured-spellcheck-content'
     ? content : selector === '.fractured-spellcheck-wrap input' ? wrapInput : null;
   const document = {
-    body: {},
+    body: new Node(),
     documentElement: { append() {} },
     getElementById(id) {
       if (id === 'fractured-spellcheck-styles') return {};
@@ -45,6 +54,7 @@ function setup({ confirm = false } = {}) {
     querySelectorAll: () => [],
     addEventListener() {},
   };
+  document.body.append(aside);
   const restored = [];
   const sandbox = {
     document,
@@ -63,7 +73,8 @@ function setup({ confirm = false } = {}) {
   };
   vm.runInNewContext(instrumented, sandbox);
   return { api: sandbox.__testUndo, content, title: new Input('Corrected title'),
-    body: new TextArea('Corrected body'), restored };
+    body: new TextArea('Corrected body'), restored, aside, documentBody: document.body,
+    dialog: new Node() };
 }
 
 test('shows Undo to the right of Applied spellcheck and restores the entire draft', () => {
@@ -129,4 +140,21 @@ test('undo does not restore into a disconnected editor', () => {
   assert.equal(app.body.value, 'Corrected body');
   assert.equal(app.restored.length, 0);
   assert.match(app.content.children[0].children[0].textContent, /no longer open/);
+});
+
+test('moves the existing spellcheck sidebar into the commit dialog and back', () => {
+  const app = setup();
+  app.body.closest = selector => selector === 'dialog, [role="dialog"]' ? app.dialog : null;
+  app.api.setSidebarFields({ kind: 'commit', title: app.title, body: app.body });
+  app.api.showSidebar({ status: 'Applied spellcheck.' });
+  assert.equal(app.aside.parentElement, app.dialog);
+  assert.deepEqual(app.documentBody.children, []);
+  app.api.showSidebar({ status: 'Updated spellcheck.' });
+  assert.deepEqual(app.dialog.children, [app.aside]);
+
+  app.api.setSidebarFields({ kind: 'draft', title: app.title, body: app.body });
+  app.api.showSidebar({ status: 'Applied spellcheck.' });
+  assert.equal(app.aside.parentElement, app.documentBody);
+  assert.deepEqual(app.dialog.children, []);
+  assert.deepEqual(app.documentBody.children, [app.aside]);
 });
