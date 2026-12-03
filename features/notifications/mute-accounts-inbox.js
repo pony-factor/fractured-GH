@@ -101,6 +101,62 @@
     return normalizeAccount(item.user?.displayLogin);
   }
 
+  function mergedForkBranch(route, activity, event, authors) {
+    const pull = route?.pullRequest;
+    const [, owner, repository, , number] = activity.path.split('/');
+    if (normalizeAccount(route?.repository?.ownerLogin) !== owner.toLowerCase()
+      || route?.repository?.name?.toLowerCase() !== repository.toLowerCase()
+      || pull?.number !== Number(number) || pull.state !== 'MERGED'
+      || !authors.has(normalizeAccount(pull.author?.login))
+      || event?.eventType !== 'merged' || event.commitOid !== pull.mergeCommitSha
+      || !/^[a-f0-9]{40}$/.test(pull.headSha) || event.checksCommitOid !== pull.headSha) return null;
+
+    const headOwner = normalizeAccount(pull.headRepositoryOwnerLogin);
+    const headRepo = pull.headRepositoryName;
+    const branch = pull.headBranch;
+    if (!headOwner || !/^[\w.-]+$/.test(headRepo || '')
+      || headRepo === '.' || headRepo === '..'
+      || (headOwner === owner.toLowerCase() && headRepo.toLowerCase() === repository.toLowerCase())
+      || typeof branch !== 'string' || branch.split('/').some(part => !part || part === '.' || part === '..')) return null;
+    return {
+      path: '/' + headOwner + '/' + headRepo + '/tree/' + branch.split('/').map(encodeURIComponent).join('/'),
+      branch, oid: pull.headSha,
+    };
+  }
+
+  async function cleanMergedBranch({ activity, timestamp, authors, fetchPage, readLayout, current }) {
+    const time = Date.parse(timestamp);
+    if (!Number.isFinite(time) || activity.kind !== 'merge') return false;
+    const token = new URLSearchParams({ since: new Date(time - MIN_RETRY_MS).toISOString() });
+    const activityResponse = await fetchPage(activity.path + '/page_data/catch_up?' + token);
+    if (!activityResponse.ok) return false;
+    const data = await activityResponse.json();
+    const event = Array.isArray(data?.timeline)
+      ? data.timeline.find(item => item?.id === activity.id)?.additionalInfo?.issueEvent : null;
+    if (event?.eventType !== 'merged' || !current()) return false;
+
+    const pullPage = await fetchPage(activity.path, { html: true });
+    if (!pullPage.ok) return false;
+    const head = mergedForkBranch(readLayout(await pullPage.text()), activity, event, authors);
+    if (!head || !current()) return false;
+
+    const mergeBox = await fetchPage(activity.path + '/page_data/merge_box');
+    if (!mergeBox.ok) return false;
+    const pullRequest = (await mergeBox.json())?.pullRequest;
+    if (pullRequest?.state !== 'MERGED' || pullRequest.viewerCanDeleteHeadRef !== true
+      || pullRequest.headRefName !== head.branch) return false;
+
+    const branchPage = await fetchPage(head.path);
+    if (!branchPage.ok) return false;
+    const ref = (await branchPage.json())?.payload?.codeViewTreeRoute?.refInfo;
+    if (ref?.refType !== 'branch' || ref.name !== head.branch || ref.currentOid !== head.oid || !current()) return false;
+
+    // Use the permission-checked action on this PR so GitHub retains its Restore branch flow.
+    const result = await fetchPage(activity.path + '/page_data/delete_head_ref', { method: 'POST' });
+    if (!result.ok) return false;
+    return (await fetchPage(head.path)).status === 404;
+  }
+
   function commitActors(data, { kind, base, head }) {
     if (kind === 'commit') {
       const commit = data?.payload?.commitRoute?.commit;
@@ -184,15 +240,18 @@
       notificationParticipants, isMutedAccountNotification, isInbox,
       notificationLink, notificationComment,
       notificationId, doneButton, createDoneRequest,
+      cleanMergedBranch,
     };
     return;
   }
 
   let mutedAccounts = new Set();
+  let cleanupAuthors = null;
   let refreshTimer = null;
   let polling = false;
   const attempted = new Map();
   const actorLookups = new Map();
+  let cleanupAttempts = new WeakMap();
 
   async function fetchCommentAuthor({ path, id }) {
     try {
@@ -280,6 +339,87 @@
     return row.querySelector('relative-time')?.getAttribute('datetime') || '';
   }
 
+  function fetchCleanupPage(path, { html = false, method = 'GET' } = {}) {
+    const headers = {
+      Accept: html ? 'text/html' : 'application/json',
+      'X-Requested-With': 'XMLHttpRequest',
+      'GitHub-Verified-Fetch': 'true',
+    };
+    if (!html) headers['GitHub-Is-React'] = 'true';
+    if (method === 'POST') headers['Content-Type'] = 'application/json';
+    const nonce = document.querySelector('meta[name="fetch-nonce"]')?.content;
+    const release = document.querySelector('meta[name="release"]')?.content;
+    if (nonce) headers['X-Fetch-Nonce'] = nonce;
+    if (release) headers['X-GitHub-Client-Version'] = release;
+    return window.fetch(path, {
+      method, headers, credentials: 'same-origin', cache: 'no-store', redirect: 'manual',
+      signal: AbortSignal.timeout(10_000),
+    });
+  }
+
+  function readPullLayout(html) {
+    const page = new DOMParser().parseFromString(html, 'text/html');
+    const data = page.querySelector('script[data-target="react-app.embeddedData"]')?.textContent;
+    return data && JSON.parse(data)?.payload?.pullRequestsLayoutRoute;
+  }
+
+  function showBranchCleanup(row) {
+    if (row.querySelector('[data-fractured-branch-cleanup]')) return;
+    const status = document.createElement('span');
+    status.className = 'color-fg-muted text-small ml-2';
+    Object.assign(status.style, {
+      display: 'inline-flex',
+      alignSelf: 'center',
+      alignItems: 'center',
+      flexShrink: '0',
+      maxInlineSize: '45%',
+      padding: '2px 8px',
+      border: '1px solid var(--borderColor-muted, var(--color-border-muted))',
+      borderRadius: '999px',
+      backgroundColor: 'var(--bgColor-neutral-muted, var(--color-neutral-muted))',
+      lineHeight: '1.25',
+      textAlign: 'center',
+    });
+    status.setAttribute('role', 'status');
+    status.setAttribute('data-fractured-branch-cleanup', '');
+    status.textContent = 'Fractured deleted the branch';
+    row.querySelector('a[href*="notification_referrer_id="]')?.after(status);
+  }
+
+  async function cleanInboxBranch(row, viewer) {
+    const settings = cleanupAuthors;
+    if (!settings || !viewer || isSaved(row) || !window.navigator?.locks) return;
+    const url = notificationLink(row);
+    const activity = pullRequestActivity(url);
+    if (activity?.kind !== 'merge') return;
+    const key = 'fracturedDeletedBranch:' + viewer + ':' + activity.path + ':' + activity.id;
+    if (cleanupAttempts.get(row) === key) return;
+    cleanupAttempts.set(row, key);
+    const timestamp = notificationTime(row);
+    const pageUrl = window.location.href;
+    const current = () => cleanupAuthors === settings && isInbox(window.location)
+      && window.location.href === pageUrl && signedInAccount() === viewer
+      && row.isConnected && !isSaved(row) && notificationLink(row)?.href === url.href;
+    try {
+      await window.navigator.locks.request('fractured-merged-branch-cleanup', async () => {
+        if (!current()) return;
+        if ((await chrome.storage.local.get(key))[key]) {
+          if (current()) showBranchCleanup(row);
+          return;
+        }
+        const deleted = await cleanMergedBranch({
+          activity, timestamp, authors: new Set([viewer, ...settings]),
+          fetchPage: fetchCleanupPage, readLayout: readPullLayout, current,
+        });
+        if (!deleted) return;
+        await chrome.storage.local.set({ [key]: true });
+        if (current()) showBranchCleanup(row);
+      });
+    } catch {
+      // Leave the notification unchanged when GitHub cannot verify or delete its branch.
+    }
+  }
+
   function attemptKey(row) {
     const id = notificationId(row);
     return id ? id + ':' + notificationTime(row) : null;
@@ -301,6 +441,7 @@
     const pageUrl = window.location.href;
     for (const row of document.querySelectorAll(ROW_SELECTOR)) {
       if (accounts !== mutedAccounts || pageUrl !== window.location.href) return;
+      await cleanInboxBranch(row, viewer);
       const key = attemptKey(row);
       if (!key || !await matchesMutedNotification(row, accounts, viewer)) continue;
       if (accounts !== mutedAccounts || pageUrl !== window.location.href || viewer !== signedInAccount()) return;
@@ -365,17 +506,25 @@
   async function loadSettings() {
     const settings = await chrome.storage.local.get({
       mutedInboxAccounts: [],
+      deleteMergedInboxBranches: false,
+      mergedBranchCleanupAuthors: [],
     });
     mutedAccounts = new Set(
       (Array.isArray(settings.mutedInboxAccounts) ? settings.mutedInboxAccounts : [])
         .map(normalizeAccount).filter(Boolean),
     );
+    cleanupAuthors = settings.deleteMergedInboxBranches === true
+      ? (Array.isArray(settings.mergedBranchCleanupAuthors) ? settings.mergedBranchCleanupAuthors : [])
+        .map(normalizeAccount).filter(Boolean)
+      : null;
+    cleanupAttempts = new WeakMap();
     scheduleRefresh();
     void pollInbox();
   }
 
   chrome.storage.onChanged.addListener((changes, area) => {
-    if (area !== 'local' || !changes.mutedInboxAccounts) return;
+    if (area !== 'local' || !(changes.mutedInboxAccounts
+      || changes.deleteMergedInboxBranches || changes.mergedBranchCleanupAuthors)) return;
     void loadSettings();
   });
 

@@ -56,6 +56,8 @@ const notificationOrganizationsList = document.getElementById('notification-orga
 const addNotificationOrganizationButton = document.getElementById('add-notification-organization');
 const notificationOrganizationTemplate = document.getElementById('notification-organization-template');
 const mutedInboxAccountsList = document.getElementById('muted-inbox-accounts');
+const deleteMergedInboxBranchesInput = document.getElementById('delete-merged-inbox-branches');
+const mergedBranchCleanupAuthorsInput = document.getElementById('merged-branch-cleanup-authors');
 const addMutedInboxAccountButton = document.getElementById('add-muted-inbox-account');
 const mutedInboxAccountTemplate = document.getElementById('muted-inbox-account-template');
 const userNicknamesInput = document.getElementById('user-nicknames-enabled');
@@ -451,6 +453,8 @@ async function loadSettings() {
     excludeOrganizationNotificationsFromMainInbox: false,
     notificationOrganizations: [],
     mutedInboxAccounts: [],
+    deleteMergedInboxBranches: false,
+    mergedBranchCleanupAuthors: [],
     userNicknamesEnabled: true,
     rainbowOwnMentionsEnabled: false,
     userNicknames: [],
@@ -527,6 +531,9 @@ async function loadSettings() {
   mutedInboxAccountsList.replaceChildren();
   for (const account of mutedInboxAccounts) addMutedInboxAccountRow(account);
   updateMutedInboxAccountsEmptyState();
+  deleteMergedInboxBranchesInput.checked = settings.deleteMergedInboxBranches === true;
+  mergedBranchCleanupAuthorsInput.value = Array.isArray(settings.mergedBranchCleanupAuthors)
+    ? settings.mergedBranchCleanupAuthors.join(', ') : '';
 
   notificationOrganizationsList.replaceChildren();
   for (const organization of organizations) addNotificationOrganizationRow(organization);
@@ -637,6 +644,10 @@ async function saveSettings() {
     excludeOrganizationNotificationsFromMainInbox: excludeOrganizationNotificationsInput.checked,
     notificationOrganizations,
     mutedInboxAccounts,
+    deleteMergedInboxBranches: deleteMergedInboxBranchesInput.checked,
+    mergedBranchCleanupAuthors: [...new Set(
+      mergedBranchCleanupAuthorsInput.value.split(',').map(normalizeUsername).filter(Boolean),
+    )],
     userNicknamesEnabled: userNicknamesInput.checked,
     rainbowOwnMentionsEnabled: rainbowOwnMentionsInput.checked,
     preferDisplayNamesEnabled: preferDisplayNamesInput.checked,
@@ -705,6 +716,8 @@ organizationInboxesUnreadOnlyInput.addEventListener('change', () => void saveSet
 notificationDotColorInput.addEventListener('change', () => void saveNotificationDotColor(notificationDotColorInput.value));
 resetNotificationDotColorButton.addEventListener('click', () => void saveNotificationDotColor(''));
 excludeOrganizationNotificationsInput.addEventListener('change', () => void saveSettings());
+deleteMergedInboxBranchesInput.addEventListener('change', () => void saveSettings());
+mergedBranchCleanupAuthorsInput.addEventListener('change', () => void saveSettings());
 addMutedInboxAccountButton.addEventListener('click', () => {
   addMutedInboxAccountRow('', { focus: true });
 });

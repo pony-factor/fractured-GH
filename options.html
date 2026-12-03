@@ -155,6 +155,23 @@
         </details>
 
         <details class="settings-foldout" open>
+          <summary><span>Merged branch cleanup</span></summary>
+          <div class="foldout-body">
+            <label class="preference">
+              <input id="delete-merged-inbox-branches" type="checkbox" />
+              <span>
+                <strong>Delete fork branches after upstream merges</strong>
+                <small>Uses merge notifications in your open inbox to clean up unchanged branches from your pull requests.</small>
+              </span>
+            </label>
+            <label class="preference">
+              <span>Additional PR authors you control (comma separated)</span>
+              <input id="merged-branch-cleanup-authors" type="text" spellcheck="false" autocomplete="off" />
+            </label>
+          </div>
+        </details>
+
+        <details class="settings-foldout" open>
           <summary>
             <span>Navigation</span>
             <span class="summary-meta">Global GitHub controls</span>

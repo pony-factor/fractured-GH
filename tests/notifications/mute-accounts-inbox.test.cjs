@@ -8,8 +8,76 @@ const script = fs.readFileSync(path.join(__dirname, '../../features/notification
 const {
   normalizeAccount, accountFromHref, isMutedActor, notificationParticipants,
   isMutedAccountNotification, isInbox, notificationLink, notificationComment, notificationId, doneButton, createDoneRequest,
+  cleanMergedBranch,
 } = require('../../features/notifications/mute-accounts-inbox.js');
 const flush = () => new Promise((resolve) => setImmediate(resolve));
+
+test('cleans up only the verified, unchanged fork branch named in a merge notification', async () => {
+  const path = '/upstream/project/pull/12';
+  const head = '/my-fork/project/tree/fix/branch';
+  const oid = 'a'.repeat(40);
+  const mergeOid = 'b'.repeat(40);
+  const pull = {
+    number: 12, state: 'MERGED', author: { login: 'my-alt' },
+    headRepositoryOwnerLogin: 'my-fork', headRepositoryName: 'project',
+    headBranch: 'fix/branch', headSha: oid, mergeCommitSha: mergeOid,
+  };
+
+  async function run({ author = 'my-alt', tip = oid, eventType = 'merged', allowed = true,
+    targetPath = head, mergedHead = oid, current = true, priorMerge = mergeOid, postOk = true } = {}) {
+    const calls = [];
+    let posted = false;
+    const response = json => ({ ok: true, json: async () => json });
+    const deleted = await cleanMergedBranch({
+      activity: { kind: 'merge', path, id: 'IssueEvent_42' },
+      timestamp: '2026-12-03T21:48:01Z',
+      authors: new Set(['my-alt']),
+      current: () => current,
+      readLayout: () => ({
+        repository: { ownerLogin: 'upstream', name: 'project' },
+        pullRequest: {
+          ...pull, author: { login: author }, mergeCommitSha: priorMerge,
+          headRepositoryOwnerLogin: targetPath === head ? 'my-fork' : 'upstream',
+        },
+      }),
+      fetchPage: async (url, { method = 'GET' } = {}) => {
+        calls.push([method, url]);
+        if (url.startsWith(path + '/page_data/catch_up?')) return response({
+          timeline: [{ id: 'IssueEvent_42', additionalInfo: {
+            issueEvent: { eventType, commitOid: mergeOid, checksCommitOid: mergedHead },
+          } }],
+        });
+        if (url === path) return { ok: true, text: async () => '' };
+        if (url === path + '/page_data/merge_box') return response({
+          pullRequest: { state: 'MERGED', headRefName: pull.headBranch, viewerCanDeleteHeadRef: allowed },
+        });
+        if (url === head) return posted ? { status: 404 } : response({
+          payload: { codeViewTreeRoute: { refInfo: { refType: 'branch', name: pull.headBranch, currentOid: tip } } },
+        });
+        if (method === 'POST' && url === path + '/page_data/delete_head_ref') {
+          posted = true;
+          return { ok: postOk };
+        }
+        assert.fail('Unexpected request ' + url);
+      },
+    });
+    return { deleted, calls };
+  }
+
+  const success = await run();
+  assert.equal(success.deleted, true);
+  assert.deepEqual(success.calls.slice(-2), [['POST', path + '/page_data/delete_head_ref'], ['GET', head]]);
+  for (const scenario of [
+    { author: 'someone-else' }, { tip: 'c'.repeat(40) }, { eventType: 'closed' }, { allowed: false },
+    { targetPath: '/upstream/project' }, { mergedHead: undefined, priorMerge: 'c'.repeat(40) },
+    { mergedHead: 'c'.repeat(40) }, { current: false },
+  ]) {
+    const result = await run(scenario);
+    assert.equal(result.deleted, false);
+    assert.ok(result.calls.every(([method]) => method === 'GET'));
+  }
+  assert.equal((await run({ postOk: false })).deleted, false);
+});
 
 function row(avatars = [], { more = '', saved = false, actor = null, id = '123', button = null, form = null, href = null } = {}) {
   const attributes = new Map([['data-notification-id', id]]);
