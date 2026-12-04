@@ -251,6 +251,35 @@ test("Copilot's pending commit title does not consume the emoji suggestion", () 
   assert.equal(page.title.value, "🏗️ Refactor parser");
 });
 
+test("a Copilot generation gets its own emoji pass after an early dialog scan", () => {
+  const frames = [];
+  const page = mount("title-emojis.js", "/owner/repo/edit/main/file.js", "Commit changes", false,
+    (callback) => frames.push(callback));
+  page.activate();
+  page.title.id = "commit-message-input";
+  page.title.placeholder = "Update file.js";
+  page.title.value = "Update file.js";
+  page.bindField(page.title);
+  frames.shift()();
+  assert.equal(page.title.value, "📋 Update file.js");
+
+  page.title.placeholder = "Copilot is thinking...";
+  page.scan(page.form);
+  frames.splice(0).forEach((frame) => frame());
+
+  page.title.placeholder = "Update file.js";
+  page.title.value = "Refactor parser";
+  page.scan(page.form);
+  frames.splice(0).forEach((frame) => frame());
+  assert.equal(page.title.value, "🏗️ Refactor parser");
+
+  page.title.value = "Refactor parser";
+  page.title.dispatchEvent({ type: "input" });
+  page.scan(page.form);
+  frames.splice(0).forEach((frame) => frame());
+  assert.equal(page.title.value, "Refactor parser");
+});
+
 test("composition completes before the first emoji is suggested", () => {
   const page = mount("title-emojis.js", "/owner/repo/edit/main/file.js", "Commit changes");
   page.activate();
