@@ -508,9 +508,14 @@
     field.dispatchEvent(new Event('change', { bubbles: true }));
   }
 
+  function isCopilotPending(field) {
+    return field.id === 'commit-message-input'
+      && /^Copilot is thinking\b/i.test(field.getAttribute('placeholder') || '');
+  }
+
   function prefixField(field) {
     if (!enabled || !isCommitTitleField(field) || field.hasAttribute(HANDLED_ATTR) || composingFields.has(field)) return;
-    if (field.id === 'commit-message-input' && /^Copilot is thinking\b/i.test(field.getAttribute('placeholder') || '')) return;
+    if (isCopilotPending(field)) return;
 
     const title = field.value.trim();
     if (!title) return;
@@ -534,6 +539,12 @@
   function suggestPrefix(field) {
     if (field.id !== 'commit-message-input') {
       prefixField(field);
+      return;
+    }
+    // Copilot replaces the draft when generation starts, even if an earlier
+    // scan already handled GitHub's default title in this same input.
+    if (isCopilotPending(field)) {
+      field.removeAttribute(HANDLED_ATTR);
       return;
     }
     if (field.hasAttribute(HANDLED_ATTR) || queuedFields.has(field)) return;
