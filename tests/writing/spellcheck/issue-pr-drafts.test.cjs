@@ -248,8 +248,18 @@ test('does not add comment spellcheck to other project views', () => {
   }
 });
 
+test('adds spellcheck to comments and threaded replies on GitHub Discussions', () => {
+  for (const pathname of ['/pony-factor/fractured-GH/discussions/51', '/orgs/community/discussions/193037']) {
+    for (const submit of ['Comment', 'Reply']) {
+      const app = setup({ pathname, submit, bodySelector: 'textarea', publishedControls: true });
+      assert.equal(app.enhancers.length, 1, `${pathname} ${submit}`);
+      assert.equal(app.enhancers[0].title, 'Spellcheck this comment');
+    }
+  }
+});
+
 test('does not add comment-only spellcheck to unrelated pages or actions', () => {
-  const unrelated = setup({ pathname: '/pony-factor/fractured-GH/discussions/51' });
+  const unrelated = setup({ pathname: '/pony-factor/fractured-GH/discussions/categories/general' });
   const cancel = setup({ pathname: '/pony-factor/fractured-GH/pull/51', submit: 'Cancel' });
   const close = setup({ pathname: '/pony-factor/fractured-GH/issues/51', submit: 'Close with comment' });
   assert.equal(unrelated.enhancers.length, 0);
