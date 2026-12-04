@@ -236,12 +236,12 @@ test("Copilot's pending commit title does not consume the emoji suggestion", () 
   page.title.placeholder = "Copilot is thinking...";
   page.title.value = "Update file.js";
   page.bindField(page.title);
-  frames.shift()();
+  assert.equal(frames.length, 0);
   assert.equal(page.title.value, "Update file.js");
 
   page.title.value = "Refactor parser";
   page.scan(page.form);
-  frames.shift()();
+  assert.equal(frames.length, 0);
   assert.equal(page.title.value, "Refactor parser");
 
   page.title.placeholder = "Update file.js";
