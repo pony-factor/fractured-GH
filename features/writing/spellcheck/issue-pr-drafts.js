@@ -7,6 +7,9 @@
   const SIDEBAR_ID = 'fractured-spellcheck-sidebar';
   const STYLE_ID = 'fractured-spellcheck-styles';
   const WRAP_KEY = 'spellcheckWrapDiffLines';
+  const EDITOR_SCOPE = 'form, dialog, [role="dialog"]';
+  const COMMIT_DIALOG = 'dialog, [role="dialog"]';
+  const COMMIT_ACTION = /^(commit|propose) changes$/i;
   let wrapDiffLines = true;
   let sidebarUrl = null;
   let sidebarFields = null;
@@ -292,11 +295,21 @@
   }
 
   function fieldsFor(scope, control) {
+    if (COMMIT_ACTION.test(controlText(control))) {
+      if (location.hostname !== 'github.com'
+        || !/^\/[^/]+\/[^/]+\/(?:edit|new)\//.test(location.pathname)
+        || !scope.closest(COMMIT_DIALOG)) return null;
+      const title = pickField(scope, ['input[type="text"], input:not([type])']);
+      const body = pickField(scope, ['textarea[placeholder*="extended description" i]']);
+      return visible(title) && visible(body) ? { kind: 'commit', title, body } : null;
+    }
     return draftFields(scope) || commentFields(scope, control);
   }
 
   function scopeFor(control) {
-    const direct = control.closest('form, [role="dialog"]');
+    const direct = COMMIT_ACTION.test(controlText(control))
+      ? control.closest(COMMIT_DIALOG)
+      : control.closest(EDITOR_SCOPE);
     // Form/dialog controls must own their editor. Never fall through to an
     // unrelated composer elsewhere on the issue or PR page.
     if (direct) return fieldsFor(direct, control) ? direct : null;
@@ -328,7 +341,8 @@
     // "Comment actions", "Quote reply", etc. on published comments are not
     // submission buttons; their text used to match the loose word search.
     return (/^(create|submit|open|update|save)\b/i.test(text)
-      || /^(comment|reply|add single comment|start a review)$/i.test(text))
+      || /^(comment|reply|add single comment|start a review)$/i.test(text)
+      || COMMIT_ACTION.test(text))
       && !/\b(cancel|preview|close)\b/i.test(text);
   }
 
@@ -353,8 +367,14 @@
 
   function sidebar() {
     injectStyles();
+    const host = sidebarFields?.kind === 'commit'
+      ? sidebarFields.body.closest(COMMIT_DIALOG) || document.body
+      : document.body;
     let aside = document.getElementById(SIDEBAR_ID);
-    if (aside) return aside;
+    if (aside) {
+      if (aside.parentElement !== host) host.append(aside);
+      return aside;
+    }
 
     aside = document.createElement('aside');
     aside.id = SIDEBAR_ID;
@@ -375,7 +395,7 @@
       setDiffWrap(wrapInput.checked);
       void chrome.storage.local.set({ [WRAP_KEY]: wrapDiffLines });
     });
-    document.body.append(aside);
+    host.append(aside);
     return aside;
   }
 
@@ -783,7 +803,9 @@
     sidebarFields = fields;
     control.disabled = true;
     control.textContent = '…';
-    showSidebar({ status: fields.kind === 'comment'
+    showSidebar({ status: fields.kind === 'commit'
+      ? 'Running Spellcheck Only on the commit message…'
+      : fields.kind === 'comment'
       ? 'Correcting the comment…'
       : !original.title.trim() && original.body.trim()
         ? 'Generating a title and proofreading the body…'
@@ -813,7 +835,7 @@
     if (!result || typeof result.title !== 'string' || typeof result.body !== 'string') return;
     const fields = activeFields;
     const original = activeJob.original;
-    if (fields.title && !original.title.trim()
+    if (fields.title && fields.kind !== 'commit' && !original.title.trim()
       && original.body.trim() && !result.title.trim()) {
       showSidebar({
         status: 'ChatGPT did not generate a title. The GitHub draft was left unchanged.',
@@ -935,7 +957,9 @@
     button.type = 'button';
     button.className = BUTTON_CLASS;
     button.textContent = '✨';
-    button.title = fields.kind === 'comment'
+    button.title = fields.kind === 'commit'
+      ? 'Spellcheck Only'
+      : fields.kind === 'comment'
       ? 'Spellcheck this comment'
       : 'Spellcheck title and body; generate a title if blank';
     button.setAttribute('aria-label', button.title);
@@ -943,7 +967,9 @@
     // Share the native button's row without moving the submit control.
     const actions = document.createElement('span');
     actions.className = 'fractured-spellcheck-actions';
-    if (globalThis.fracturedSpellcheckImageDialog) actions.append(createImageButton(fields));
+    if (fields.kind !== 'commit' && globalThis.fracturedSpellcheckImageDialog) {
+      actions.append(createImageButton(fields));
+    }
     actions.append(button);
     const parent = control.parentElement;
     const layout = parent && typeof getComputedStyle === 'function'
@@ -980,6 +1006,8 @@
       // A complex block footer is not safe to turn into a flex container.
       actions.classList.add('fractured-spellcheck-actions--stacked');
     }
+    if (fields.kind === 'commit') return;
+
     // Prevent publishing provisional URLs, including with keyboard submission.
     scope.addEventListener('submit', (event) => {
       globalThis.fracturedSpellcheckImages?.preventUnresolvedSubmission(event, fields.body);

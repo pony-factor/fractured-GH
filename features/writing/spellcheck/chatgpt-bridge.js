@@ -312,7 +312,7 @@
   }
 
   function shouldGenerateTitle(job) {
-    return job.kind !== 'comment'
+    return job.kind !== 'comment' && job.kind !== 'commit'
       && !String(job.original?.title ?? '').trim()
       && Boolean(String(job.original?.body ?? '').trim());
   }
@@ -332,7 +332,9 @@
     return [
       job.kind === 'comment'
         ? 'Spellcheck this GitHub issue or pull request comment.'
-        : generateTitle
+        : job.kind === 'commit'
+          ? 'Spellcheck this GitHub commit message and extended description. Leave any blank field blank.'
+          : generateTitle
           ? 'Generate a title and proofread this GitHub issue or pull request draft.'
           : 'Spellcheck this GitHub issue or pull request draft.',
       generateTitle
@@ -425,6 +427,11 @@
 
       const response = await waitForResponse(beforeCount);
       const result = links.restore(protectedDraft, parseResult(response));
+      if (job.kind === 'commit') {
+        for (const field of ['title', 'body']) {
+          if (!job.original[field].trim()) result[field] = job.original[field];
+        }
+      }
       if (generateTitle && !result.title.trim()) {
         throw new Error('ChatGPT did not generate a title for the untitled draft.');
       }
