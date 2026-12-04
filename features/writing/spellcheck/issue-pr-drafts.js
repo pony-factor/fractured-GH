@@ -276,6 +276,7 @@
       return /^\/[^/]+\/(?:[a-f0-9]{32}|\d+)\/?$/i.test(location.pathname);
     }
     if (/^\/[^/]+\/[^/]+\/(?:issues|pull)\/\d+(?:\/|$)/.test(location.pathname)) return true;
+    if (/^\/[^/]+\/[^/]+\/discussions\/\d+\/?$/.test(location.pathname)) return true;
     if (!/^\/(?:users|orgs)\/[^/]+\/projects\/\d+(?:\/views\/\d+)?\/?$/.test(location.pathname)) return false;
 
     const params = new URLSearchParams(location.search);
