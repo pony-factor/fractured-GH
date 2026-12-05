@@ -141,7 +141,8 @@
       const dot = document.createElement('span');
       dot.setAttribute('aria-hidden', 'true');
       dot.setAttribute(DOT_ATTRIBUTE, '');
-      dot.style.cssText = 'position:absolute;top:2px;right:2px;width:8px;height:8px;'
+      // Match the native Inbox badge where it overlaps the button outline.
+      dot.style.cssText = 'position:absolute;top:-2px;right:-2px;width:8px;height:8px;'
         + 'border-radius:50%;background:var(--fgColor-accent,#0969da);'
         + 'box-shadow:0 0 0 1px var(--bgColor-default,#fff);pointer-events:none';
       control.append(dot);
