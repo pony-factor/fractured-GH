@@ -282,3 +282,59 @@ test('does not strip an authored backslash restored next to another syntax token
   const masked = api.protect({ body });
   assert.equal(api.restore(masked, masked.masked).body, body);
 });
+
+
+test('exposes only bare GitHub discussion URLs and permits plugin-selected Markdown labels', () => {
+  const api = links();
+  const discussion = 'https://github.com/orgs/community/discussions/193037';
+  const comment = discussion + '#discussioncomment-20127462';
+  const repoDiscussion = 'https://github.com/pony-factor/fractured-GH/discussions/42';
+  const ordinary = 'https://github.com/pony-factor/fractured-GH/pull/66';
+  const original = { title: '', body: discussion + ' ' + comment + ' ' + repoDiscussion + ' ' + ordinary };
+  const draft = api.protect(original);
+  assert.equal(draft.entries.length, 1);
+  assert.equal(draft.entries[0].literal, ordinary);
+  const body = draft.masked.body.replace(discussion + ' ', '[community/discussion#193037](' + discussion + ') ')
+    .replace(comment, '[community/discussion#193037 (comment)](' + comment + ')')
+    .replace(repoDiscussion, '[Plugin-selected label](' + repoDiscussion + ')');
+  const result = api.restore(draft, { title: '', body });
+  assert.equal(result.body, body.replace(draft.entries[0].token, ordinary));
+  assert.equal(api.sameLinks(original, result), true);
+  assert.equal(api.restore(draft, draft.masked).body, original.body);
+});
+
+test('rejects missing, changed, added, reordered, or relocated discussion destinations', () => {
+  const api = links();
+  const a = 'https://github.com/orgs/community/discussions/193037';
+  const b = a + '#discussioncomment-20127462';
+  const draft = api.protect({ title: '', body: a + ' ' + b });
+  for (const body of [
+    a, b + ' ' + a, a + ' ' + b + ' ' + a,
+    a + ' [comment](' + b.replace('20127462', '20127463') + ')',
+    a + ' ![comment](' + b + ')',
+    a + ' **[comment](' + b + ')**',
+    a + ' <' + b + '>',
+    a + ' [comment](https://example.com)',
+  ]) {
+    assert.throws(() => api.restore(draft, { title: '', body }), /introduced or changed/);
+  }
+  assert.throws(() => api.restore(draft, { title: a, body: b }), /introduced or changed/);
+});
+
+test('keeps already-authored discussion Markdown, code, and noncanonical URLs protected', () => {
+  const api = links();
+  const url = 'https://github.com/orgs/community/discussions/193037';
+  const body = '[Existing label](' + url + ') ' + '<' + url + '> ' + '`' + url + '`'
+    + ' [image](' + url + ') ' + url + '?foo=bar https://example.com/orgs/community/discussions/193037';
+  const draft = api.protect({ body });
+  assert.doesNotMatch(draft.masked.body, /https?:\/\//);
+  assert.equal(api.restore(draft, draft.masked).body, body);
+  assert.equal(api.sameLinks({ body }, { body: body.replace('Existing label', 'New label') }), false);
+});
+
+test('keeps em dashes separated from exposed discussion links', () => {
+  const api = links();
+  const url = 'https://github.com/orgs/community/discussions/193037';
+  const draft = api.protect({ body: url + ', -- see also -- ' + url });
+  assert.equal(api.restore(draft, draft.masked).body, url + ', — see also — ' + url);
+});
