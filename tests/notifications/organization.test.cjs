@@ -159,7 +159,9 @@ test('recolors native and organization unread dots without replacing controls or
   const styleId = 'fractured-notification-dot-color';
   const control = feature.controls[0];
   assert.equal(control.children[1].hasAttribute('data-fractured-github-organization-dot'), true);
-  assert.match(feature.styles.get(styleId).textContent, /notificationIndicator__.*::before/);
+  assert.ok(feature.styles.get(styleId).textContent.includes(
+    'a[href="/notifications"][class*="notificationIndicator"]::before',
+  ));
   assert.match(feature.styles.get(styleId).textContent, /background-color: #c045f6/);
 
   await feature.change({ notificationDotColor: '#ff5500' });

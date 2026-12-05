@@ -41,7 +41,7 @@
     const style = current || document.createElement('style');
     style.id = DOT_STYLE_ID;
     style.textContent = `
-      a[href="/notifications"][class*="notificationIndicator__"]::before,
+      a[href="/notifications"][class*="notificationIndicator"]::before,
       .notification-indicator .mail-status.unread,
       [${DOT_ATTRIBUTE}] { background-color: ${dotColor} !important; }
     `;
