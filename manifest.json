@@ -28,7 +28,8 @@
       "css": [
         "features/pony-headings.css",
         "features/promote-display-names.css",
-        "features/comment-highlights.css"
+        "features/comment-highlights.css",
+        "features/interface/rotating-404-fan-art.css"
       ],
       "js": [
         "features/interface/commit-reference-typography.js",

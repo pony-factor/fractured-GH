@@ -8,8 +8,9 @@
   const STATIC_404_ART = 'main img[data-static-error-asset="404-illustration"]';
   const ROTATION_MS = 90000;
   let enabled = false;
+  let settingsLoaded = false;
   let timer = null;
-  let frameQueued = false;
+  let refreshQueued = false;
   let generation = 0;
   let lastArtId = null;
   let loading = false;
@@ -91,12 +92,8 @@
       image.className = 'fractured-404-image';
       image.alt = 'My Little Pony fan artwork by ' + art.artist;
       image.decoding = 'async';
-      // Decode before hiding GitHub's original art, to prevent an empty 404.
-      await new Promise((resolve, reject) => {
-        image.onload = resolve;
-        image.onerror = reject;
-        image.src = art.imageDataUrl;
-      });
+      image.src = art.imageDataUrl;
+      await image.decode();
       if (!enabled || !is404Page() || currentGeneration !== generation || !original.isConnected) return;
       let panel = document.getElementById(PANEL_ID);
       if (!panel) {
@@ -131,19 +128,17 @@
         }, ROTATION_MS);
       }
     } catch (error) {
-      // Keep the previously rendered art, or the original GitHub illustration.
-      if (!document.getElementById(PANEL_ID)) {
-        original.removeAttribute(REPLACED);
-        unavailable = true;
-      }
+      if (currentGeneration !== generation || !original.isConnected) return;
+      if (!document.getElementById(PANEL_ID)) unavailable = true;
       console.warn('[Fractured GitHub] 404 fan art unavailable:', error);
     } finally {
-      loading = false;
+      if (currentGeneration === generation) loading = false;
     }
   }
 
   function refresh() {
-    frameQueued = false;
+    refreshQueued = false;
+    document.documentElement?.toggleAttribute('data-fractured-404-art-disabled', settingsLoaded && !enabled);
     if (currentPageUrl !== location.href) {
       currentPageUrl = location.href;
       cleanup();
@@ -157,16 +152,14 @@
   }
 
   function scheduleRefresh() {
-    if (frameQueued) return;
-    frameQueued = true;
-    requestAnimationFrame(refresh);
+    if (refreshQueued) return;
+    refreshQueued = true;
+    queueMicrotask(refresh);
   }
 
   chrome.storage.onChanged.addListener((changes, area) => {
     if (area !== 'local' || !changes[KEY]) return;
-    enabled = Boolean(changes[KEY].newValue);
-    if (!enabled) cleanup();
-    else scheduleRefresh();
+    updateEnabled(changes[KEY].newValue ?? true);
   });
   document.addEventListener('turbo:load', scheduleRefresh);
   document.addEventListener('pjax:end', scheduleRefresh);
@@ -175,20 +168,18 @@
     if (document.visibilityState === 'visible') scheduleRefresh();
   });
 
-  function observe() {
-    if (!document.documentElement) {
-      setTimeout(observe, 50);
-      return;
-    }
-    new MutationObserver(scheduleRefresh).observe(document.documentElement, {
-      childList: true,
-      subtree: true,
-    });
+  function updateEnabled(value) {
+    settingsLoaded = true;
+    enabled = Boolean(value);
+    if (!enabled) cleanup();
     scheduleRefresh();
   }
-  void chrome.storage.local.get({ [KEY]: true }).then(values => {
-    enabled = Boolean(values[KEY]);
-    scheduleRefresh();
+
+  new MutationObserver(scheduleRefresh).observe(document, {
+    childList: true,
+    subtree: true,
   });
-  observe();
+  void chrome.storage.local.get({ [KEY]: true }).then(values => {
+    updateEnabled(values[KEY]);
+  }, () => updateEnabled(false));
 })();

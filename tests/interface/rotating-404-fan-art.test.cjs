@@ -53,3 +53,46 @@ test('404 art requests fresh random results and skips repeats and unusable image
   assert.deepEqual(downloads, ['/4100002.png', '/4100003.png', '/4100005.png']);
   assert.equal(batches.length, 0);
 });
+
+test('404 artwork starts loading in a background tab before its image is decoded', async () => {
+  const content = fs.readFileSync(require.resolve('../../features/interface/rotating-404-fan-art.js'), 'utf8');
+  const original = { isConnected: true };
+  let finishDecode;
+  let beginDecode;
+  const decoding = new Promise(resolve => { beginDecode = resolve; });
+  const panel = { setAttribute() {}, replaceChildren() {} };
+  let inserted;
+  original.before = node => { inserted = node; };
+  original.setAttribute = () => {};
+  const document = {
+    visibilityState: 'hidden',
+    documentElement: { toggleAttribute() {} },
+    getElementById: id => id.endsWith('-style') ? {} : null,
+    querySelector: () => ({ closest: () => original }),
+    createElement: tag => tag === 'section' ? panel : { append() {}, addEventListener() {} },
+    addEventListener() {},
+  };
+  vm.runInNewContext(content, {
+    document, location: { href: 'https://github.com/missing' },
+    window: { addEventListener() {} },
+    MutationObserver: class { observe() {} },
+    queueMicrotask,
+    setInterval() {},
+    Image: class {
+      decode() {
+        beginDecode();
+        return new Promise(resolve => { finishDecode = resolve; });
+      }
+    },
+    chrome: {
+      storage: { onChanged: { addListener() {} }, local: { get: async defaults => defaults } },
+      runtime: { sendMessage: async () => ({ ok: true, artist: 'Example', imageDataUrl: 'data:image/png;base64,AQ==' }) },
+    },
+  });
+
+  await decoding;
+  assert.equal(inserted, undefined);
+  finishDecode();
+  await new Promise(setImmediate);
+  assert.equal(inserted, panel);
+});
