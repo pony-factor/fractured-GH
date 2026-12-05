@@ -141,7 +141,7 @@
       const dot = document.createElement('span');
       dot.setAttribute('aria-hidden', 'true');
       dot.setAttribute(DOT_ATTRIBUTE, '');
-      dot.style.cssText = 'position:absolute;top:2px;right:2px;width:8px;height:8px;'
+      dot.style.cssText = 'position:absolute;top:-3px;right:-3px;width:8px;height:8px;'
         + 'border-radius:50%;background:var(--fgColor-accent,#0969da);'
         + 'box-shadow:0 0 0 1px var(--bgColor-default,#fff);pointer-events:none';
       control.append(dot);
