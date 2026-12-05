@@ -3,6 +3,7 @@
 
   const KEY = 'rotate404FanArtEnabled';
   const PANEL_ID = 'fractured-404-fan-art';
+  const NEXT_ROW_ID = 'fractured-404-next-art';
   const STYLE_ID = 'fractured-404-fan-art-style';
   const REPLACED = 'data-fractured-original-404-hidden';
   const STATIC_404_ART = 'main img[data-static-error-asset="404-illustration"]';
@@ -50,7 +51,7 @@
       '#' + PANEL_ID + ' .fractured-404-image { max-width: 100%; width: auto; height: auto; max-height: 500px; object-fit: contain; border-radius: 18px; }',
       '#' + PANEL_ID + ' .fractured-404-credits { display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 6px 12px; margin: 18px auto 0; font-size: 12px; color: var(--fgColor-muted, #6e7781); }',
       '#' + PANEL_ID + ' .fractured-404-credits a { color: var(--fgColor-accent, #0969da); }',
-      '#' + PANEL_ID + ' button { color: var(--fgColor-default, inherit); background: transparent; border: 1px solid var(--borderColor-default, #8c959f); border-radius: 6px; padding: 4px 10px; cursor: pointer; }',
+      '#' + PANEL_ID + ' button, #' + NEXT_ROW_ID + ' button { color: var(--fgColor-default, inherit); background: transparent; border: 1px solid var(--borderColor-default, #8c959f); border-radius: 6px; padding: 4px 10px; cursor: pointer; }',
       '@media (prefers-reduced-motion: reduce) { #' + PANEL_ID + ' * { transition: none !important; animation: none !important; } }',
     ].join('\n');
     (document.head || document.documentElement).append(style);
@@ -63,6 +64,7 @@
     if (timer !== null) clearInterval(timer);
     timer = null;
     document.getElementById(PANEL_ID)?.remove();
+    document.getElementById(NEXT_ROW_ID)?.remove();
     document.querySelectorAll('[' + REPLACED + ']').forEach(node => node.removeAttribute(REPLACED));
   }
 
@@ -116,7 +118,21 @@
         unavailable = false;
         void rotate();
       });
-      credits.append(next);
+      const supportRow = document.querySelector('main a[href*="support.github.com"][href*="tags=dotcom-404"]')?.parentElement;
+      if (supportRow?.querySelector('a[href^="https://githubstatus.com"]')
+        && supportRow.querySelector('a[href="https://x.com/githubstatus"]')) {
+        let nextRow = document.getElementById(NEXT_ROW_ID);
+        if (!nextRow) {
+          nextRow = document.createElement('div');
+          nextRow.id = NEXT_ROW_ID;
+          nextRow.className = supportRow.className;
+          supportRow.before(nextRow);
+          supportRow.setAttribute(REPLACED, '');
+        }
+        nextRow.replaceChildren(next);
+      } else {
+        credits.append(next);
+      }
       panel.replaceChildren(heading, image, credits);
       original.before(panel);
       original.setAttribute(REPLACED, '');
