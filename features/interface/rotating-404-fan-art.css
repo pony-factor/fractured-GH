@@ -1,0 +1,21 @@
+/* Apply before the 404 markup can paint, including while settings are loading. */
+:root:not([data-fractured-404-art-disabled]) main:has(
+  img[data-static-error-asset="404-illustration"],
+  #parallax_wrapper,
+  .container-404,
+  .error-404,
+  .illustration-404
+):not(:has(#fractured-404-fan-art)) {
+  visibility: hidden !important;
+}
+
+:root:not([data-fractured-404-art-disabled]) :is(
+  main > div.position-relative:has(img[data-static-error-asset="404-illustration"]),
+  img[data-static-error-asset^="404-"],
+  #parallax_wrapper,
+  .illustration-404,
+  .container-404 #parallax,
+  .error-404 #parallax
+) {
+  display: none !important;
+}

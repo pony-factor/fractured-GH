@@ -3,13 +3,15 @@
 
   const KEY = 'rotate404FanArtEnabled';
   const PANEL_ID = 'fractured-404-fan-art';
+  const NEXT_ROW_ID = 'fractured-404-next-art';
   const STYLE_ID = 'fractured-404-fan-art-style';
   const REPLACED = 'data-fractured-original-404-hidden';
   const STATIC_404_ART = 'main img[data-static-error-asset="404-illustration"]';
   const ROTATION_MS = 90000;
   let enabled = false;
+  let settingsLoaded = false;
   let timer = null;
-  let frameQueued = false;
+  let refreshQueued = false;
   let generation = 0;
   let lastArtId = null;
   let loading = false;
@@ -49,7 +51,7 @@
       '#' + PANEL_ID + ' .fractured-404-image { max-width: 100%; width: auto; height: auto; max-height: 500px; object-fit: contain; border-radius: 18px; }',
       '#' + PANEL_ID + ' .fractured-404-credits { display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 6px 12px; margin: 18px auto 0; font-size: 12px; color: var(--fgColor-muted, #6e7781); }',
       '#' + PANEL_ID + ' .fractured-404-credits a { color: var(--fgColor-accent, #0969da); }',
-      '#' + PANEL_ID + ' button { color: var(--fgColor-default, inherit); background: transparent; border: 1px solid var(--borderColor-default, #8c959f); border-radius: 6px; padding: 4px 10px; cursor: pointer; }',
+      '#' + PANEL_ID + ' button, #' + NEXT_ROW_ID + ' button { color: var(--fgColor-default, inherit); background: transparent; border: 1px solid var(--borderColor-default, #8c959f); border-radius: 6px; padding: 4px 10px; cursor: pointer; }',
       '@media (prefers-reduced-motion: reduce) { #' + PANEL_ID + ' * { transition: none !important; animation: none !important; } }',
     ].join('\n');
     (document.head || document.documentElement).append(style);
@@ -62,6 +64,7 @@
     if (timer !== null) clearInterval(timer);
     timer = null;
     document.getElementById(PANEL_ID)?.remove();
+    document.getElementById(NEXT_ROW_ID)?.remove();
     document.querySelectorAll('[' + REPLACED + ']').forEach(node => node.removeAttribute(REPLACED));
   }
 
@@ -91,12 +94,8 @@
       image.className = 'fractured-404-image';
       image.alt = 'My Little Pony fan artwork by ' + art.artist;
       image.decoding = 'async';
-      // Decode before hiding GitHub's original art, to prevent an empty 404.
-      await new Promise((resolve, reject) => {
-        image.onload = resolve;
-        image.onerror = reject;
-        image.src = art.imageDataUrl;
-      });
+      image.src = art.imageDataUrl;
+      await image.decode();
       if (!enabled || !is404Page() || currentGeneration !== generation || !original.isConnected) return;
       let panel = document.getElementById(PANEL_ID);
       if (!panel) {
@@ -119,7 +118,21 @@
         unavailable = false;
         void rotate();
       });
-      credits.append(next);
+      const supportRow = document.querySelector('main a[href*="support.github.com"][href*="tags=dotcom-404"]')?.parentElement;
+      if (supportRow?.querySelector('a[href^="https://githubstatus.com"]')
+        && supportRow.querySelector('a[href="https://x.com/githubstatus"]')) {
+        let nextRow = document.getElementById(NEXT_ROW_ID);
+        if (!nextRow) {
+          nextRow = document.createElement('div');
+          nextRow.id = NEXT_ROW_ID;
+          nextRow.className = supportRow.className;
+          supportRow.before(nextRow);
+          supportRow.setAttribute(REPLACED, '');
+        }
+        nextRow.replaceChildren(next);
+      } else {
+        credits.append(next);
+      }
       panel.replaceChildren(heading, image, credits);
       original.before(panel);
       original.setAttribute(REPLACED, '');
@@ -131,19 +144,17 @@
         }, ROTATION_MS);
       }
     } catch (error) {
-      // Keep the previously rendered art, or the original GitHub illustration.
-      if (!document.getElementById(PANEL_ID)) {
-        original.removeAttribute(REPLACED);
-        unavailable = true;
-      }
+      if (currentGeneration !== generation || !original.isConnected) return;
+      if (!document.getElementById(PANEL_ID)) unavailable = true;
       console.warn('[Fractured GitHub] 404 fan art unavailable:', error);
     } finally {
-      loading = false;
+      if (currentGeneration === generation) loading = false;
     }
   }
 
   function refresh() {
-    frameQueued = false;
+    refreshQueued = false;
+    document.documentElement?.toggleAttribute('data-fractured-404-art-disabled', settingsLoaded && !enabled);
     if (currentPageUrl !== location.href) {
       currentPageUrl = location.href;
       cleanup();
@@ -157,16 +168,14 @@
   }
 
   function scheduleRefresh() {
-    if (frameQueued) return;
-    frameQueued = true;
-    requestAnimationFrame(refresh);
+    if (refreshQueued) return;
+    refreshQueued = true;
+    queueMicrotask(refresh);
   }
 
   chrome.storage.onChanged.addListener((changes, area) => {
     if (area !== 'local' || !changes[KEY]) return;
-    enabled = Boolean(changes[KEY].newValue);
-    if (!enabled) cleanup();
-    else scheduleRefresh();
+    updateEnabled(changes[KEY].newValue ?? true);
   });
   document.addEventListener('turbo:load', scheduleRefresh);
   document.addEventListener('pjax:end', scheduleRefresh);
@@ -175,20 +184,18 @@
     if (document.visibilityState === 'visible') scheduleRefresh();
   });
 
-  function observe() {
-    if (!document.documentElement) {
-      setTimeout(observe, 50);
-      return;
-    }
-    new MutationObserver(scheduleRefresh).observe(document.documentElement, {
-      childList: true,
-      subtree: true,
-    });
+  function updateEnabled(value) {
+    settingsLoaded = true;
+    enabled = Boolean(value);
+    if (!enabled) cleanup();
     scheduleRefresh();
   }
-  void chrome.storage.local.get({ [KEY]: true }).then(values => {
-    enabled = Boolean(values[KEY]);
-    scheduleRefresh();
+
+  new MutationObserver(scheduleRefresh).observe(document, {
+    childList: true,
+    subtree: true,
   });
-  observe();
+  void chrome.storage.local.get({ [KEY]: true }).then(values => {
+    updateEnabled(values[KEY]);
+  }, () => updateEnabled(false));
 })();
