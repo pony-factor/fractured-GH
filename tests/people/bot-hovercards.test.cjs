@@ -101,7 +101,7 @@ test('dynamic bot links and restored native attributes are repaired after naviga
   assert.equal(feature.observation.subtree, true);
 });
 
-test('bot authors in repository and commit Files headers open the app card and preserve commit history links', () => {
+test('commit authors open the app card and preserve their commit history links', () => {
   const href = '/owner/repo/commits?author=flawless-pony%5Bbot%5D';
   const author = anchor(href);
   author.closest = (selector) => selector === 'a[href]' ? author : null;
@@ -113,7 +113,12 @@ test('bot authors in repository and commit Files headers open the app card and p
     getAttribute: (name) => name === 'alt' ? 'flawless-pony[bot]' : null,
     getBoundingClientRect: () => ({ left: 40, bottom: 34 }),
   };
-  for (const pathname of ['/owner/repo', '/owner/repo/pull/110/changes/11993f1']) {
+  for (const pathname of [
+    '/owner/repo',
+    '/owner/repo/pull/110/changes/11993f1',
+    '/owner/repo/commits/main/',
+    '/owner/repo/commits',
+  ]) {
     const feature = start([author], pathname);
     feature.enter('focusin', author);
     assert.equal(feature.popover.open, true, pathname);
