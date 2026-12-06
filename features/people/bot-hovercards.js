@@ -4,8 +4,11 @@
   const MARKER = 'data-fractured-bot-profile';
   const CARD_ID = 'fractured-bot-hovercard';
   const CANDIDATES = `a[href*="[bot]" i], a[href*="%5bbot%5d" i], a[${MARKER}]`;
+  const BOT_LOGIN = /^([a-z\d][a-z\d-]*)\[bot\]$/i;
+  const COMMIT_HEADER_PAGE = /^(\/[^/]+\/[^/]+)(?:\/pull\/\d+\/changes\/[a-f\d]+)?\/?$/i;
+  const AVATARS = 'img[alt$="[bot]" i]';
   let card;
-  let activeLink;
+  let activeTrigger;
   let closeTimer;
   let scheduled = false;
 
@@ -14,10 +17,23 @@
       const url = new URL(link.getAttribute('href'), location.origin);
       if (url.origin !== location.origin) return '';
       const pathname = decodeURIComponent(url.pathname);
-      const bot = pathname.match(/^\/([a-z\d][a-z\d-]*)\[bot\]\/?$/i);
+      const bot = pathname.slice(1).replace(/\/$/, '').match(BOT_LOGIN);
       if (bot) return bot[1];
       const saved = link.getAttribute(MARKER);
       return saved && pathname === '/apps/' + saved ? saved : '';
+    } catch {
+      return '';
+    }
+  }
+
+  function commitAuthorSlug(trigger) {
+    const repo = location.pathname.match(COMMIT_HEADER_PAGE)?.[1];
+    if (!repo) return '';
+    if (trigger.matches(AVATARS)) return trigger.getAttribute('alt').match(BOT_LOGIN)?.[1] || '';
+    try {
+      const url = new URL(trigger.getAttribute('href'), location.origin);
+      if (url.origin !== location.origin || url.pathname !== repo + '/commits') return '';
+      return url.searchParams.get('author')?.match(BOT_LOGIN)?.[1] || '';
     } catch {
       return '';
     }
@@ -43,7 +59,7 @@
   function close() {
     clearTimeout(closeTimer);
     if (card) card.hidePopover();
-    activeLink = null;
+    activeTrigger = null;
   }
 
   function ensureCard() {
@@ -73,13 +89,15 @@
     card.addEventListener('focusout', leave);
   }
 
-  function open(link, slug) {
+  function open(trigger, slug, commitAuthor) {
     clearTimeout(closeTimer);
     ensureCard();
-    if (activeLink === link && card.matches(':popover-open')) return;
+    if (activeTrigger === trigger && card.matches(':popover-open')) return;
     const profile = document.createElement('a');
     profile.href = '/apps/' + slug;
-    const avatar = link.querySelector('img') || link.closest('li')?.querySelector('img');
+    const avatar = commitAuthor
+      ? document.querySelector(`img[alt="${slug}[bot]" i]`)
+      : trigger.querySelector('img') || trigger.closest('li')?.querySelector('img');
     if (avatar) {
       const image = document.createElement('img');
       image.src = avatar.src;
@@ -92,9 +110,9 @@
     const description = document.createElement('p');
     description.textContent = 'GitHub App · View app profile';
     card.replaceChildren(profile, description);
-    activeLink = link;
+    activeTrigger = trigger;
     card.showPopover();
-    const rect = link.getBoundingClientRect();
+    const rect = trigger.getBoundingClientRect();
     card.style.left = Math.max(8, Math.min(rect.left, innerWidth - card.offsetWidth - 8)) + 'px';
     const below = rect.bottom + 8;
     card.style.top = Math.max(8, below + card.offsetHeight <= innerHeight
@@ -103,14 +121,20 @@
 
   function enter(event) {
     const link = event.target.closest?.('a[href]');
-    if (!link || link.closest('#' + CARD_ID)) return;
-    const slug = repair(link);
-    if (slug) open(link, slug);
+    if (event.target.closest?.('#' + CARD_ID)) return;
+    const slug = link && repair(link);
+    if (slug) {
+      open(link, slug, false);
+      return;
+    }
+    const trigger = event.target.closest?.(AVATARS) || link;
+    const author = trigger && commitAuthorSlug(trigger);
+    if (author) open(trigger, author, true);
   }
 
   function leave(event) {
     const next = event.relatedTarget;
-    if (next && (activeLink?.contains(next) || card?.contains(next))) return;
+    if (next && (activeTrigger?.contains(next) || card?.contains(next))) return;
     clearTimeout(closeTimer);
     closeTimer = setTimeout(close, 150);
   }
@@ -118,16 +142,17 @@
   function scan() {
     scheduled = false;
     document.querySelectorAll(CANDIDATES).forEach(repair);
-    if (activeLink && (!activeLink.isConnected || !botSlug(activeLink))) close();
+    if (activeTrigger && (!activeTrigger.isConnected ||
+        !(botSlug(activeTrigger) || commitAuthorSlug(activeTrigger)))) close();
   }
 
   document.addEventListener('pointerover', enter, true);
   document.addEventListener('focusin', enter, true);
   document.addEventListener('pointerout', (event) => {
-    if (activeLink?.contains(event.target)) leave(event);
+    if (activeTrigger?.contains(event.target)) leave(event);
   }, true);
   document.addEventListener('focusout', (event) => {
-    if (activeLink?.contains(event.target)) leave(event);
+    if (activeTrigger?.contains(event.target)) leave(event);
   }, true);
   document.addEventListener('keydown', (event) => {
     if (event.key === 'Escape') close();
@@ -141,7 +166,7 @@
     }
   }).observe(document, {
     subtree: true, childList: true, attributes: true,
-    attributeFilter: ['href', 'data-hovercard-url', 'data-hovercard-type'],
+    attributeFilter: ['href', 'alt', 'data-hovercard-url', 'data-hovercard-type'],
   });
   scan();
 })();
