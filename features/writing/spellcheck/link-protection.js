@@ -86,6 +86,17 @@
     const closing = /^(?:\\?\]|>|`+|\*+|_+)/.exec(after)?.[0] || '';
     return opening + '\0' + closing;
   }
+  // Only standalone HTTPS discussion URLs may acquire a plugin-selected label.
+  // Already-authored Markdown, code, images, and all other URLs stay opaque.
+  function discussionDestination(text, start, end) {
+    if (start > 0 && !/[\s(]/.test(text[start - 1])) return null;
+    if (rawLinkPresentation(text, start, end) !== '\0') return null;
+    const literal = text.slice(start, end);
+    const labeled = /^\[[^\[\]\r\n<>`]+\]\(([^()\s]+)\)$/.exec(literal);
+    const url = labeled ? labeled[1] : literal;
+    return /^https:\/\/github\.com\/[a-z0-9_.-]+\/[a-z0-9_.-]+\/discussions\/\d+(?:#discussioncomment-\d+)?$/i.test(url)
+      ? url : null;
+  }
   function codeEnd(text, at) {
     if (text[at] !== '`' && text.slice(at, at + 3) !== '~~~') return -1;
     const run = /^(?:`+|~{3,})/.exec(text.slice(at))[0];
@@ -143,7 +154,7 @@
       && (field === 'title' || !/^(?: {4}| {0,3}\t)/.test(before));
   }
 
-  function protect(original) {
+  function protect(original, exposeDiscussions = true) {
     const source = { title: String(original?.title ?? ''), body: String(original?.body ?? '') };
     let marker = 'FRACTUREDLINKTOKEN';
     while ((source.title + source.body).includes(marker)) marker += 'X';
@@ -152,6 +163,7 @@
     for (const field of ['title', 'body']) {
       const value = field === 'body' ? footnotes(source[field]) : source[field];
       let output = '';
+      let lastDiscussionEnd = -1;
       for (let i = 0; i < value.length;) {
         const linkEnd = protectedEnd(value, i);
         const syntax = linkEnd > i ? linkEnd : syntaxEnd(value, i);
@@ -163,7 +175,20 @@
         const presentation = /^(?:https?:\/\/|www\.|github\.com(?:\/|$))/i.test(literal)
           ? rawLinkPresentation(value, i, end) : null;
         const kind = dash ? 'dash' : linkEnd > i ? 'link' : 'syntax';
-        entries.push({ token, literal, field, presentation, kind });
+        const discussionUrl = kind === 'link' ? discussionDestination(value, i, end) : null;
+        if (exposeDiscussions && discussionUrl === literal) {
+          output += literal;
+          lastDiscussionEnd = end;
+          i = end;
+          continue;
+        }
+        const next = dash ? end + (/^[ \t]*/.exec(value.slice(end))[0].length) : end;
+        const nextLinkEnd = dash ? protectedEnd(value, next) : -1;
+        const adjacentDiscussion = dash && (
+          (lastDiscussionEnd >= 0 && /^[.,;:!?)]*[ \t]*$/.test(value.slice(lastDiscussionEnd, i)))
+          || (nextLinkEnd > next && discussionDestination(value, next, nextLinkEnd) === value.slice(next, nextLinkEnd))
+        );
+        entries.push({ token, literal, field, presentation, kind, discussionUrl, adjacentDiscussion });
         output += token;
         i = end;
       }
@@ -175,9 +200,14 @@
   function sameLinks(before, after) {
     const signature = ({ field, literal, presentation }) =>
       JSON.stringify([field, literal, presentation]);
-    const first = protect(before).entries.filter(entry => entry.kind === 'link').map(signature);
-    const second = protect(after).entries.filter(entry => entry.kind === 'link').map(signature);
-    return first.length === second.length && first.every((value, i) => value === second[i]);
+    const first = protect(before, false).entries.filter(entry => entry.kind === 'link');
+    const second = protect(after, false).entries.filter(entry => entry.kind === 'link');
+    return first.length === second.length && first.every((entry, i) => {
+      const next = second[i];
+      return signature(entry) === signature(next)
+        || (entry.field === next.field && entry.discussionUrl === entry.literal
+          && next.discussionUrl === entry.literal);
+    });
   }
   function restore(protectedDraft, response) {
     const result = { title: String(response?.title ?? ''), body: String(response?.body ?? '') };
@@ -197,13 +227,13 @@
       const rawLinks = new Set(expected.filter(entry => entry.presentation !== null).map(entry => entry.token));
       const precedingToken = new RegExp(`(${marker}\\d+END)[.,;:!?)]*$`);
       const followingToken = new RegExp(`^${marker}\\d+END`);
-      for (const { token, kind } of expected) {
+      for (const { token, kind, adjacentDiscussion } of expected) {
         if (kind !== 'dash') continue;
         result[field] = result[field].replace(new RegExp(`[ \\t]*${token}[ \\t]*`), (match, offset, text) => {
           const before = precedingToken.exec(text.slice(0, offset))?.[1];
           const after = followingToken.exec(text.slice(offset + match.length))?.[0];
           // A bare URL needs whitespace to keep the dash outside the link.
-          return rawLinks.has(before) || rawLinks.has(after) ? ' — ' : '—';
+          return adjacentDiscussion || rawLinks.has(before) || rawLinks.has(after) ? ' — ' : '—';
         });
       }
       for (const entry of expected) {

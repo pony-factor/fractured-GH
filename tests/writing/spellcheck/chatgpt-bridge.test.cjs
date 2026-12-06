@@ -365,3 +365,14 @@ test('keeps existing emojis and applies the same short-title rule to generated t
   assert.equal(bridge.needsShortTitleEmoji(untitledJob), false);
   assert.match(bridge.buildPrompt(untitledJob), /if it has six words or fewer, prefix exactly one professional emoji/);
 });
+
+
+test('allows plugin formatting of visible discussion URLs without relaxing protected markers', () => {
+  const bridge = harness();
+  const job = { kind: 'comment', original: { title: '', body: 'https://github.com/orgs/community/discussions/193037' } };
+  const prompt = bridge.buildPrompt(job);
+  assert.match(prompt, /Protected raw links must remain raw/);
+  assert.match(prompt, /Apply the Spellcheck Only plugin’s link-label formatting rules/);
+  assert.match(prompt, /exact original URL as the Markdown destination/);
+  assert.match(prompt, /Do not apply this exception to any protected marker/);
+});
