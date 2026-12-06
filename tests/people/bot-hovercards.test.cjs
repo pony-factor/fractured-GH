@@ -101,7 +101,7 @@ test('dynamic bot links and restored native attributes are repaired after naviga
   assert.equal(feature.observation.subtree, true);
 });
 
-test('commit Files bot author links and avatars open the app card and preserve commit history links', () => {
+test('bot authors in repository and commit Files headers open the app card and preserve commit history links', () => {
   const href = '/owner/repo/commits?author=flawless-pony%5Bbot%5D';
   const author = anchor(href);
   author.closest = (selector) => selector === 'a[href]' ? author : null;
@@ -113,13 +113,15 @@ test('commit Files bot author links and avatars open the app card and preserve c
     getAttribute: (name) => name === 'alt' ? 'flawless-pony[bot]' : null,
     getBoundingClientRect: () => ({ left: 40, bottom: 34 }),
   };
-  const feature = start([author], '/owner/repo/pull/110/changes/11993f1');
-  feature.enter('focusin', author);
-  assert.equal(feature.popover.open, true);
-  assert.equal(feature.popover.children[0].href, '/apps/flawless-pony');
-  assert.equal(author.getAttribute('href'), href);
-  feature.enter('pointerover', avatar);
-  assert.equal(feature.popover.style.left, '40px');
+  for (const pathname of ['/owner/repo', '/owner/repo/pull/110/changes/11993f1']) {
+    const feature = start([author], pathname);
+    feature.enter('focusin', author);
+    assert.equal(feature.popover.open, true, pathname);
+    assert.equal(feature.popover.children[0].href, '/apps/flawless-pony');
+    assert.equal(author.getAttribute('href'), href);
+    feature.enter('pointerover', avatar);
+    assert.equal(feature.popover.style.left, '40px');
+  }
 
   const otherPage = start([author], '/owner/repo/pull/110/changes');
   otherPage.enter('pointerover', author);

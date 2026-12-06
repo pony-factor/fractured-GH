@@ -5,7 +5,7 @@
   const CARD_ID = 'fractured-bot-hovercard';
   const CANDIDATES = `a[href*="[bot]" i], a[href*="%5bbot%5d" i], a[${MARKER}]`;
   const BOT_LOGIN = /^([a-z\d][a-z\d-]*)\[bot\]$/i;
-  const COMMIT_FILES = /^(\/[^/]+\/[^/]+)\/pull\/\d+\/changes\/[a-f\d]+\/?$/i;
+  const COMMIT_HEADER_PAGE = /^(\/[^/]+\/[^/]+)(?:\/pull\/\d+\/changes\/[a-f\d]+)?\/?$/i;
   const AVATARS = 'img[alt$="[bot]" i]';
   let card;
   let activeTrigger;
@@ -27,7 +27,7 @@
   }
 
   function commitAuthorSlug(trigger) {
-    const repo = location.pathname.match(COMMIT_FILES)?.[1];
+    const repo = location.pathname.match(COMMIT_HEADER_PAGE)?.[1];
     if (!repo) return '';
     if (trigger.matches(AVATARS)) return trigger.getAttribute('alt').match(BOT_LOGIN)?.[1] || '';
     try {
