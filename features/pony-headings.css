@@ -91,10 +91,16 @@ a:is([href*="/commit/"], [href*="/commits/"]) code,
   [data-component="Breadcrumbs"],
   .breadcrumb
 ) *,
-/* Release tag links also appear beside the release details. */
-a[aria-label^="Tag "][href*="/tree/"] {
+/* GitHub labels the tag icon inside the link. Style its text spans too. */
+a[href*="/tree/"]:has(.octicon-tag),
+a[href*="/tree/"]:has(.octicon-tag) span {
   font-family: "Celestia Medium Redux", "Mona Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif !important;
   font-weight: 400 !important;
+}
+
+/* Increase the release breadcrumb size once so nested labels inherit it. */
+nav[aria-label="Breadcrumb"]:has(a[aria-current="page"][href*="/releases/tag/"]) {
+  font-size: calc(1em + 2pt) !important;
 }
 
 /* Match sidebar section labels, not assignees, labels, or other section values. */
