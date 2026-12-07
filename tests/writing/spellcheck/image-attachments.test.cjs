@@ -90,7 +90,7 @@ function setup({ uploadMarkup = '![native](https://github.com/user-attachments/a
   vm.runInNewContext(source, sandbox);
   return {
     api: sandbox.fracturedSpellcheckImages,
-    editor, nativeInput, drawing, alerts,
+    editor, nativeInput, drawing, alerts, canvas,
     get uploadCount() { return uploadCount; },
   };
 }
@@ -186,4 +186,26 @@ test('undo can re-stage rounded files after spellcheck finalized their URLs', as
   assert.equal(await app.api.finalize(app.editor), 1, 'restored files can be uploaded again');
   assert.equal(app.uploadCount, 2);
   assert.equal(app.api.hasUnresolved(app.editor), false);
+});
+
+test('releases the canvas backing store after encoding', async () => {
+  const app = setup();
+  await app.api.add(app.editor, { name: 'Screenshot.jpg', type: 'image/jpeg' });
+  assert.equal(app.canvas.width, 0);
+  assert.equal(app.canvas.height, 0);
+});
+
+test('staged files belong only to their own editor and remain available for native undo', async () => {
+  const app = setup();
+  const token = await app.api.add(app.editor, { name: 'Screenshot.jpg', type: 'image/jpeg' });
+  const original = app.editor.value;
+  const other = new app.editor.constructor();
+  other.value = original;
+  assert.equal(app.api.snapshotPending(other).length, 0);
+  assert.equal(await app.api.finalize(other), 0);
+  app.editor.value = original.replace(token, '');
+  assert.equal(app.api.snapshotPending(app.editor).length, 0);
+  app.editor.value = original;
+  assert.equal(app.api.snapshotPending(app.editor).length, 1);
+  assert.equal(await app.api.finalize(app.editor), 1);
 });

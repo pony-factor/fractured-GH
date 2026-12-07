@@ -8,7 +8,7 @@ const script = fs.readFileSync(path.join(__dirname, '../../features/notification
 const {
   normalizeAccount, accountFromHref, isMutedActor, notificationParticipants,
   isMutedAccountNotification, isInbox, notificationLink, notificationComment, notificationId, doneButton, createDoneRequest,
-  cleanMergedBranch,
+  cleanMergedBranch, pruneExpiredEntries,
 } = require('../../features/notifications/mute-accounts-inbox.js');
 const flush = () => new Promise((resolve) => setImmediate(resolve));
 
@@ -323,4 +323,14 @@ test('uses native Done for muted comment authors, mergers and commit ranges in a
   handlers['turbo:load']();
   await runTimers();
   assert.deepEqual(rows.slice(-4).map((r) => r.checkedButton.clicks), [1, 0, 0, 0]);
+});
+
+test('notification retry cache discards expired attempts but retains active retry windows', () => {
+  const now = 600000;
+  const attempts = new Map([['expired', 299999], ['boundary', 300000], ['recent', 300001]]);
+  pruneExpiredEntries(attempts, time => time, now);
+  assert.deepEqual([...attempts.keys()], ['recent']);
+  const actors = new Map([['old', { time: 0, result: 'old' }], ['new', { time: now, result: 'new' }]]);
+  pruneExpiredEntries(actors, entry => entry.time, now);
+  assert.deepEqual([...actors.keys()], ['new']);
 });

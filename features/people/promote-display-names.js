@@ -235,8 +235,17 @@
     });
   }
 
+  function pruneDetachedElements() {
+    for (const originals of [originalMenuLabels, originalIdentityRows]) {
+      for (const element of originals.keys()) {
+        if (!element.isConnected) originals.delete(element);
+      }
+    }
+  }
+
   function scan() {
     if (!enabled) return;
+    pruneDetachedElements();
     // GitHub can replace the root attributes during client-side navigation.
     document.documentElement?.setAttribute(ROOT_ATTRIBUTE, 'true');
     const scopes = [...document.querySelectorAll(SURFACE_SELECTOR)];
@@ -290,6 +299,7 @@
       observer?.disconnect();
       observer = null;
       document.documentElement?.removeAttribute(ROOT_ATTRIBUTE);
+      pruneDetachedElements();
       for (const [element, nodes] of originalMenuLabels) element.replaceChildren(...nodes);
       originalMenuLabels.clear();
       for (const [element, nodes] of originalIdentityRows) element.replaceChildren(...nodes);

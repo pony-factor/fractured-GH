@@ -7,6 +7,12 @@
   const MIN_RETRY_MS = 5 * 60_000;
   const MAX_DONE_PER_POLL = 10;
 
+  function pruneExpiredEntries(entries, timestamp, now = Date.now()) {
+    for (const [key, entry] of entries) {
+      if (now - timestamp(entry) >= MIN_RETRY_MS) entries.delete(key);
+    }
+  }
+
   function normalizeAccount(value) {
     const account = String(value || '').trim()
       .replace(/^https?:\/\/github\.com\/(?:apps\/)?/i, '')
@@ -240,7 +246,7 @@
       notificationParticipants, isMutedAccountNotification, isInbox,
       notificationLink, notificationComment,
       notificationId, doneButton, createDoneRequest,
-      cleanMergedBranch,
+      cleanMergedBranch, pruneExpiredEntries,
     };
     return;
   }
@@ -252,6 +258,11 @@
   const attempted = new Map();
   const actorLookups = new Map();
   let cleanupAttempts = new WeakMap();
+
+  function pruneRetryCaches() {
+    pruneExpiredEntries(attempted, time => time);
+    pruneExpiredEntries(actorLookups, entry => entry.time);
+  }
 
   async function fetchCommentAuthor({ path, id }) {
     try {
@@ -437,6 +448,7 @@
   async function checkVisibleInbox() {
     const viewer = signedInAccount();
     if ((!mutedAccounts.size && !viewer) || !isInbox(window.location)) return;
+    pruneRetryCaches();
     const accounts = mutedAccounts;
     const pageUrl = window.location.href;
     for (const row of document.querySelectorAll(ROW_SELECTOR)) {
@@ -460,6 +472,7 @@
   }
 
   async function pollInbox() {
+    pruneRetryCaches();
     const viewer = signedInAccount();
     if ((!mutedAccounts.size && !viewer) || polling || document.hidden || window.location.hostname !== 'github.com'
       || isInbox(window.location)) return;
