@@ -78,6 +78,25 @@ a:is([href*="/commit/"], [href*="/commits/"]) code,
   font-weight: 400 !important;
 }
 
+/* Use the display font throughout breadcrumbs, including separators and current items. */
+:is(
+  nav[aria-label="Breadcrumb"],
+  nav[aria-label="Breadcrumbs"],
+  [data-component="Breadcrumbs"],
+  .breadcrumb
+),
+:is(
+  nav[aria-label="Breadcrumb"],
+  nav[aria-label="Breadcrumbs"],
+  [data-component="Breadcrumbs"],
+  .breadcrumb
+) *,
+/* Release tag links also appear beside the release details. */
+a[aria-label^="Tag "][href*="/tree/"] {
+  font-family: "Celestia Medium Redux", "Mona Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif !important;
+  font-weight: 400 !important;
+}
+
 /* Match sidebar section labels, not assignees, labels, or other section values. */
 :is(
   #partial-discussion-sidebar,
