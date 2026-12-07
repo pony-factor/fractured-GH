@@ -5,9 +5,22 @@
   // A name can change on GitHub, so entries expire after thirty days.
   const CACHE_PREFIX = 'fractured-profile-name-v1:';
   const CACHE_LIFETIME_MS = 30 * 24 * 60 * 60 * 1000;
+  const MAX_MEMORY_ENTRIES = 256;
   const PROFILE_NAME_SELECTOR = '[itemprop="name"], [data-testid="profile-name"], .p-name';
   const memory = new Map();
   const inFlight = new Map();
+
+  function pruneMemory(now = Date.now()) {
+    for (const [key, record] of memory) {
+      if (record.expiresAt <= now) memory.delete(key);
+    }
+  }
+
+  function remember(key, record) {
+    memory.delete(key);
+    memory.set(key, record);
+    while (memory.size > MAX_MEMORY_ENTRIES) memory.delete(memory.keys().next().value);
+  }
 
   function normalizeUsername(value) {
     const username = String(value || '').trim();
@@ -44,7 +57,7 @@
       const record = (await chrome.storage.local.get(key))[key];
       if (record && typeof record.name === 'string' && record.name
         && Number.isFinite(record.expiresAt) && record.expiresAt > Date.now()) {
-        memory.set(key, record);
+        remember(key, record);
         return record.name;
       }
     } catch {
@@ -60,7 +73,7 @@
     if (!name) return '';
 
     const record = { name, expiresAt: Date.now() + CACHE_LIFETIME_MS };
-    memory.set(key, record);
+    remember(key, record);
     try {
       await chrome.storage.local.set({ [key]: record });
     } catch {
@@ -73,8 +86,12 @@
     const normalized = normalizeUsername(username);
     if (!normalized) return Promise.resolve('');
     const key = CACHE_PREFIX + normalized;
+    pruneMemory();
     const cached = memory.get(key);
-    if (cached && cached.expiresAt > Date.now()) return Promise.resolve(cached.name);
+    if (cached) {
+      remember(key, cached);
+      return Promise.resolve(cached.name);
+    }
 
     const existing = inFlight.get(key);
     if (existing) return existing;

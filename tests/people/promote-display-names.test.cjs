@@ -14,6 +14,7 @@ function startFeature(initial = {}, dom = {}, runtime = {}) {
   const callbacks = [];
   let observations = 0;
   let disconnections = 0;
+  let mutationCallback;
 
   const document = {
     documentElement: {
@@ -37,6 +38,7 @@ function startFeature(initial = {}, dom = {}, runtime = {}) {
   };
 
   class MutationObserver {
+    constructor(callback) { mutationCallback = callback; }
     observe() { observations += 1; }
     disconnect() { disconnections += 1; }
   }
@@ -66,6 +68,10 @@ function startFeature(initial = {}, dom = {}, runtime = {}) {
     async change(value) {
       settings.preferDisplayNamesEnabled = value;
       callbacks[0]({ preferDisplayNamesEnabled: { newValue: value } }, 'local');
+      await new Promise((resolve) => setImmediate(resolve));
+    },
+    async mutate() {
+      mutationCallback?.();
       await new Promise((resolve) => setImmediate(resolve));
     },
     async ready() {
@@ -139,6 +145,13 @@ test('repository contributor links promote nested names and restore their origin
   assert.equal(link.classList.contains('fractured-display-name-row'), false);
   await feature.change(true);
   assert.deepEqual(link.children, [name, handle]);
+
+  // A removed hovercard or contributor row must not be retained for restoration.
+  link.isConnected = false;
+  await feature.mutate();
+  link.isConnected = true;
+  await feature.change(false);
+  assert.deepEqual(link.children, [name, handle], 'discarded rows are no longer restored');
 });
 
 test('enabling then disabling the preference updates the DOM and observer', async () => {

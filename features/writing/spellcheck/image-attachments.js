@@ -3,7 +3,18 @@
 
   // Image bytes stay in this tab until spellcheck is applied. Storage and the
   // ChatGPT bridge carry only the temporary Markdown references, never files.
-  const pending = new Map();
+  // A closed editor must not be kept alive solely by its staged files.
+  // Weak keys preserve native undo for a live editor without retaining old pages.
+  const pending = new WeakMap();
+
+  function pendingFor(editor) {
+    let entries = pending.get(editor);
+    if (!entries) {
+      entries = new Map();
+      pending.set(editor, entries);
+    }
+    return entries;
+  }
   const PREFIX = 'fractured-pending-image:';
   const RADIUS_PX = 64 * (96 / 72); // 64 pt at the browser's 96 CSS px/in
   const UPLOAD_TIMEOUT_MS = 45000;
@@ -33,12 +44,13 @@
   async function roundedFile(file) {
     if (!file.type.startsWith('image/')) throw new Error('Choose an image file.');
     const bitmap = await createImageBitmap(file);
+    let canvas;
     try {
       const { width, height } = bitmap;
       if (!width || !height || width * height > 40000000) {
         throw new Error('This image is too large to process safely.');
       }
-      const canvas = document.createElement('canvas');
+      canvas = document.createElement('canvas');
       canvas.width = width;
       canvas.height = height;
       const context = canvas.getContext('2d');
@@ -67,6 +79,10 @@
       return new File([blob], name, { type: 'image/png' });
     } finally {
       bitmap.close?.();
+      if (canvas) {
+        canvas.width = 0;
+        canvas.height = 0;
+      }
     }
   }
 
@@ -82,7 +98,7 @@
     setValue(editor, before.slice(0, start) + token + before.slice(end));
     editor.focus();
     editor.setSelectionRange?.(start + token.length, start + token.length);
-    pending.set(id, { editor, token, alt, file: processed, status: 'pending' });
+    pendingFor(editor).set(id, { token, alt, file: processed, status: 'pending' });
     return token;
   }
 
@@ -171,8 +187,10 @@
 
   async function finalize(editor) {
     let uploaded = 0;
-    for (const item of pending.values()) {
-      if (item.editor !== editor || !editor.value.includes(item.token)) continue;
+    const entries = pending.get(editor);
+    if (!entries) return uploaded;
+    for (const [id, item] of entries) {
+      if (!editor.value.includes(item.token)) continue;
       if (item.status === 'uploading') throw new Error('An image upload is already in progress.');
       item.status = 'uploading';
       try {
@@ -191,7 +209,7 @@
           item.token, `![${item.alt}](${url})`,
         );
         setValue(editor, finalText);
-        pending.delete(item.token.slice(item.token.indexOf(PREFIX) + PREFIX.length, -1));
+        entries.delete(id);
         uploaded += 1;
       } catch (error) {
         item.status = 'pending';
@@ -202,15 +220,15 @@
   }
 
   function snapshotPending(editor) {
-    return [...pending.entries()]
-      .filter(([, item]) => item.editor === editor && editor.value.includes(item.token))
+    return [...(pending.get(editor) || [])]
+      .filter(([, item]) => editor.value.includes(item.token))
       .map(([id, item]) => ({ id, item }));
   }
 
   function restorePending(editor, snapshot = []) {
     for (const { id, item } of snapshot) {
-      if (item.editor === editor && editor.value.includes(item.token)) {
-        pending.set(id, { ...item, status: 'pending' });
+      if (editor.value.includes(item.token)) {
+        pendingFor(editor).set(id, { ...item, status: 'pending' });
       }
     }
   }

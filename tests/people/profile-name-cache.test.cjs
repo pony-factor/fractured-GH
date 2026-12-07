@@ -118,3 +118,30 @@ test('unrecognized usernames do not trigger profile fetches', async () => {
   assert.equal(await feature.cache.getDisplayName('users/not-a-login'), '');
   assert.equal(feature.fetches, 0);
 });
+
+test('the per-tab profile cache evicts least recently used entries without losing durable names', async () => {
+  const storage = new Map();
+  const feature = startCache(storage);
+  await feature.cache.getDisplayName('oldest');
+  await feature.cache.getDisplayName('frequent');
+  for (let i = 0; i < 254; i++) await feature.cache.getDisplayName('user' + i);
+  await feature.cache.getDisplayName('frequent');
+  await feature.cache.getDisplayName('overflow');
+  const reads = feature.reads;
+  await feature.cache.getDisplayName('frequent');
+  assert.equal(feature.reads, reads);
+  await feature.cache.getDisplayName('oldest');
+  assert.equal(feature.reads, reads + 1);
+  assert.equal(feature.fetches, 257, 'evicted entries still load from durable storage');
+});
+
+test('expired per-tab entries are dropped and refreshed', async () => {
+  const clock = { now: 1000000 };
+  const storage = new Map();
+  const feature = startCache(storage, { clock });
+  await feature.cache.getDisplayName('older');
+  clock.now += 31 * 24 * 60 * 60 * 1000;
+  await feature.cache.getDisplayName('newer');
+  await feature.cache.getDisplayName('older');
+  assert.equal(feature.fetches, 3);
+});
