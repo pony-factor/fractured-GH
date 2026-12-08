@@ -49,6 +49,13 @@
     return output;
   }
 
+  // Keep human credits ahead of known automated identities, preserving order
+  // within both groups and retaining distinct agents with shared email addresses.
+  function automatedCredit({ name, email }) {
+    return /^(?:Codex|ChatGPT|Copilot|Ollama|Spellchecker|AI Agent)\b|\[bot\]$/i.test(name)
+      || /\[bot\]@|(?:^|[+._-])bot@|^noreply@(?:openai|ollama|anthropic)\.com$|^web-flow@/i.test(email);
+  }
+
   function squashBody(original, prefs = {}) {
     const entries = [];
     const credits = [];
@@ -80,7 +87,8 @@
 
     const seen = new Set();
     const authors = [];
-    for (const item of credits) {
+    for (const item of [...credits.filter(item => !automatedCredit(item)),
+      ...credits.filter(automatedCredit)]) {
       const key = (item.name + "<" + item.email + ">").toLowerCase();
       if (seen.has(key)) continue;
       seen.add(key);
