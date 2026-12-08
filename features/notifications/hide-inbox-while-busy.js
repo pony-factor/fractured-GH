@@ -47,6 +47,10 @@
     ${HIDDEN_ROOT} header[role="banner"] button:has(.octicon-bell) {
       display: none !important;
     }
+
+    ${HIDDEN_ROOT} #global-nav-more-actions-button[class*="notificationIndicator"]::before {
+      display: none !important;
+    }
   `;
 
   function installStyle() {
