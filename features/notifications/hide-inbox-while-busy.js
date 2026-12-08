@@ -29,6 +29,7 @@
   ].join(',');
   const CSS = `
     ${HIDDEN_ROOT} [data-fractured-github-organization-notification],
+    ${HIDDEN_ROOT} [role="menu"] > li:has(> [data-telemetry-action="global.header.more_menu_notifications"]),
     ${HIDDEN_ROOT} #AppHeader-notifications-button,
     ${HIDDEN_ROOT} .AppHeader a[href="/notifications"],
     ${HIDDEN_ROOT} .AppHeader a[href^="/notifications?"],
