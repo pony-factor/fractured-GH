@@ -83,9 +83,31 @@ test("formats GitHub's interleaved trailers and unindented commit descriptions",
   assert.equal(result, [
     "- 🔩 Share signing identity", "- 🧪 Cover signing",
     "    Keep author and committer separate.", "", "__________", "",
-    "Co-authored-by: ChatGPT 6 <noreply@openai.com>",
     "Co-authored-by: Alice <alice@example.com>",
+    "Co-authored-by: ChatGPT 6 <noreply@openai.com>",
   ].join("\n"));
+});
+
+test("puts human co-authors before automated credits and preserves first-seen order", () => {
+  const body = [
+    "- 🐛 Fix formatting",
+    "Co-authored-by: ChatGPT 6.2 <noreply@openai.com>",
+    "Co-authored-by: John Wooten <60260750+JFWooten4@users.noreply.github.com>",
+    "Co-authored-by: dependabot[bot] <49699333+dependabot[bot]@users.noreply.github.com>",
+    "Co-authored-by: Alice <alice@example.com>",
+    "Co-authored-by: Codex (Web) <noreply@openai.com>",
+    "Co-authored-by: John Wooten <60260750+JFWooten4@users.noreply.github.com>",
+  ].join("\n");
+  const formatted = squashBody(body);
+  assert.equal(formatted, [
+    "- 🐛 Fix formatting", "", "__________", "",
+    "Co-authored-by: John Wooten <60260750+JFWooten4@users.noreply.github.com>",
+    "Co-authored-by: Alice <alice@example.com>",
+    "Co-authored-by: ChatGPT 6.2 <noreply@openai.com>",
+    "Co-authored-by: dependabot[bot] <49699333+dependabot[bot]@users.noreply.github.com>",
+    "Co-authored-by: Codex (Web) <noreply@openai.com>",
+  ].join("\n"));
+  assert.equal(squashBody(formatted), formatted);
 });
 
 test("does not invent Codex co-authorship when no source commits credit it", () => {
