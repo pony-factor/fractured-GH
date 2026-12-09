@@ -1007,7 +1007,10 @@
       // A complex block footer is not safe to turn into a flex container.
       actions.classList.add('fractured-spellcheck-actions--stacked');
     }
-    if (fields.kind === 'commit') return;
+    if (fields.kind === 'commit') {
+      globalThis.fracturedSpellcheckSubmitConfirmation?.bind(control, fields, button, scope);
+      return;
+    }
 
     // Prevent publishing provisional URLs, including with keyboard submission.
     scope.addEventListener('submit', (event) => {

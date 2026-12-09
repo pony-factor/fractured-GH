@@ -9,7 +9,7 @@ const source = fs.readFileSync(
   'utf8',
 );
 
-function setup({ imagesPending = false } = {}) {
+function setup({ imagesPending = false, ludicrousMode = false, kind = 'draft' } = {}) {
   const listeners = {};
   const state = { dialog: null, controls: [], imageBlocks: 0 };
 
@@ -74,6 +74,10 @@ function setup({ imagesPending = false } = {}) {
   };
   const sandbox = {
     document,
+    chrome: { storage: {
+      local: { get: () => ({ then: (callback) => callback({ ludicrousMode }) }) },
+      onChanged: { addListener() {} },
+    } },
     queueMicrotask,
     fracturedSpellcheckImages: {
       hasUnresolved: () => imagesPending,
@@ -86,7 +90,7 @@ function setup({ imagesPending = false } = {}) {
   };
   vm.runInNewContext(source, sandbox);
 
-  const fields = { title: new Node('input'), body: new Node('textarea') };
+  const fields = { kind, title: new Node('input'), body: new Node('textarea') };
   fields.title.value = 'Draft title';
   fields.body.value = 'Draft body';
   const submit = new Node('button');
@@ -222,4 +226,37 @@ test('document capture blocks form submissions without an explicit submitter', (
   app.choose('Run Spellcheck Only');
   assert.equal(app.spellcheck.clicks, 1);
   assert.equal(app.submit.submissions, 0);
+});
+
+
+test('Ludicrous Mode launches spellcheck instead of warning and does not submit', () => {
+  const app = setup({ ludicrousMode: true });
+  app.submit.click();
+  app.submit.click();
+  assert.equal(app.state.dialog, null);
+  assert.equal(app.spellcheck.clicks, 1);
+  assert.equal(app.submit.submissions, 0);
+  app.sandbox.fracturedSpellcheckSubmitConfirmation.markChecked(app.fields);
+  app.submit.click();
+  assert.equal(app.submit.submissions, 1);
+});
+
+test('Ludicrous Mode respects image blocks and active checks', () => {
+  const blocked = setup({ ludicrousMode: true, imagesPending: true });
+  assert.equal(blocked.shortcut().defaultPrevented, true);
+  assert.equal(blocked.spellcheck.clicks, 0);
+  const busy = setup({ ludicrousMode: true });
+  busy.spellcheck.disabled = true;
+  assert.equal(busy.shortcut().defaultPrevented, true);
+  assert.equal(busy.spellcheck.clicks, 0);
+});
+
+test('commit dialogs only intercept unchecked messages in Ludicrous Mode', () => {
+  const normal = setup({ kind: 'commit' });
+  normal.submit.click();
+  assert.equal(normal.submit.submissions, 1);
+  const automatic = setup({ kind: 'commit', ludicrousMode: true });
+  assert.equal(automatic.shortcut().defaultPrevented, true);
+  assert.equal(automatic.spellcheck.clicks, 1);
+  assert.equal(automatic.submit.submissions, 0);
 });

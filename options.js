@@ -8,6 +8,7 @@ const webSquashFilterSyncInput = document.getElementById('web-squash-filter-sync
 const webSquashSeparatorInput = document.getElementById('web-squash-separator');
 const wrapDiffLinesInput = document.getElementById('wrap-diff-lines');
 const pullRequestSidebarToggleInput = document.getElementById('pull-request-sidebar-toggle-enabled');
+const ludicrousModeInput = document.getElementById('ludicrous-mode');
 const spellcheckUseProjectInput = document.getElementById('spellcheck-use-chatgpt-project');
 const spellcheckProjectUrlInput = document.getElementById('spellcheck-chatgpt-project-url');
 const hideCoauthorOnlyCommitDetailsInput = document.getElementById('hide-coauthor-only-commit-details');
@@ -408,6 +409,7 @@ async function loadSettings() {
     webSquashSeparator: 'underscores',
     wrapDiffLines: true,
     pullRequestSidebarToggleEnabled: true,
+    ludicrousMode: false,
     spellcheckUseChatgptProject: false,
     spellcheckChatgptProjectUrl: '',
     hideCoauthorOnlyCommitDetails: false,
@@ -473,6 +475,7 @@ async function loadSettings() {
     ? settings.webSquashSeparator : 'underscores';
   wrapDiffLinesInput.checked = Boolean(settings.wrapDiffLines);
   pullRequestSidebarToggleInput.checked = Boolean(settings.pullRequestSidebarToggleEnabled);
+  ludicrousModeInput.checked = settings.ludicrousMode === true;
   spellcheckUseProjectInput.checked = settings.spellcheckUseChatgptProject === true;
   spellcheckProjectUrlInput.value = settings.spellcheckChatgptProjectUrl || '';
   hideCoauthorOnlyCommitDetailsInput.checked = Boolean(settings.hideCoauthorOnlyCommitDetails);
@@ -601,6 +604,7 @@ async function saveSettings() {
     webSquashSeparator: webSquashSeparatorInput.value,
     wrapDiffLines: wrapDiffLinesInput.checked,
     pullRequestSidebarToggleEnabled: pullRequestSidebarToggleInput.checked,
+    ludicrousMode: ludicrousModeInput.checked,
     spellcheckUseChatgptProject: spellcheckUseProjectInput.checked,
     spellcheckChatgptProjectUrl: projectUrl || providedProjectUrl,
     hideCoauthorOnlyCommitDetails: hideCoauthorOnlyCommitDetailsInput.checked,
@@ -670,6 +674,7 @@ webSquashFilterSyncInput.addEventListener('change', () => void saveSettings());
 webSquashSeparatorInput.addEventListener('change', () => void saveSettings());
 wrapDiffLinesInput.addEventListener('change', () => void saveSettings());
 pullRequestSidebarToggleInput.addEventListener('change', () => void saveSettings());
+ludicrousModeInput.addEventListener('change', () => void saveSettings());
 spellcheckUseProjectInput.addEventListener('change', () => void saveSettings());
 spellcheckProjectUrlInput.addEventListener('input', () => {
   spellcheckProjectUrlInput.setCustomValidity('');

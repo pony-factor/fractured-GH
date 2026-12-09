@@ -6,6 +6,17 @@
   const reviewedDrafts = new WeakSet();
   const approvedDrafts = new WeakMap();
   const boundControls = new WeakMap();
+  const launching = new WeakSet();
+  let ludicrousMode = false;
+
+  globalThis.chrome?.storage?.onChanged?.addListener((changes, area) => {
+    if (area === 'local' && changes.ludicrousMode) {
+      ludicrousMode = changes.ludicrousMode.newValue === true;
+    }
+  });
+  void globalThis.chrome?.storage?.local?.get({ ludicrousMode: false }).then((settings) => {
+    ludicrousMode = settings.ludicrousMode === true;
+  });
 
   function snapshot(fields) {
     return JSON.stringify([fields.title?.value ?? '', fields.body.value]);
@@ -107,6 +118,9 @@
   function intercept(event, fields, submitControl, spellcheckControl) {
     if (!fields.body.isConnected || !submitControl.isConnected) return false;
 
+    // Commit dialogs retain their previous behavior unless explicitly opted in.
+    if (fields.kind === 'commit' && !ludicrousMode) return false;
+
     // Retain the existing hard block for provisional image placeholders.
     const images = globalThis.fracturedSpellcheckImages;
     if (images?.hasUnresolved?.(fields.body)) {
@@ -129,7 +143,15 @@
     }
     event.preventDefault();
     event.stopImmediatePropagation?.();
-    showWarning(fields, submitControl, spellcheckControl);
+    if (ludicrousMode) {
+      if (spellcheckControl.isConnected && !spellcheckControl.disabled && !launching.has(spellcheckControl)) {
+        launching.add(spellcheckControl);
+        spellcheckControl.click();
+        queueMicrotask(() => launching.delete(spellcheckControl));
+      }
+    } else {
+      showWarning(fields, submitControl, spellcheckControl);
+    }
     return true;
   }
 
