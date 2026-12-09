@@ -21,6 +21,7 @@ const hidePullRequestMilestoneInput = document.getElementById('hide-pull-request
 const hideEmptySidebarSectionsInput = document.getElementById('hide-empty-sidebar-sections');
 const hidePullRequestParticipantsInput = document.getElementById('hide-pull-request-participants');
 const hidePullRequestMergeStatusInput = document.getElementById('hide-pull-request-merge-status');
+const readyToMergeLabelInput = document.getElementById('ready-to-merge-label');
 const hidePullRequestCodeButtonInput = document.getElementById('hide-pull-request-code-button');
 const hideFooterInput = document.getElementById('hide-footer');
 const openCodeInVsCodeWebInput = document.getElementById('open-code-in-vscode-web');
@@ -420,6 +421,7 @@ async function loadSettings() {
     hideEmptySidebarSections: false,
     hidePullRequestParticipants: false,
     hidePullRequestMergeStatus: false,
+    readyToMergeLabel: '',
     hidePullRequestCodeButton: false,
     hideFooter: false,
     openCodeInVsCodeWeb: true,
@@ -485,6 +487,7 @@ async function loadSettings() {
   hideEmptySidebarSectionsInput.checked = Boolean(settings.hideEmptySidebarSections);
   hidePullRequestParticipantsInput.checked = Boolean(settings.hidePullRequestParticipants);
   hidePullRequestMergeStatusInput.checked = Boolean(settings.hidePullRequestMergeStatus);
+  readyToMergeLabelInput.value = typeof settings.readyToMergeLabel === 'string' ? settings.readyToMergeLabel : '';
   hidePullRequestCodeButtonInput.checked = Boolean(settings.hidePullRequestCodeButton);
   hideFooterInput.checked = Boolean(settings.hideFooter);
   openCodeInVsCodeWebInput.checked = Boolean(settings.openCodeInVsCodeWeb);
@@ -613,6 +616,7 @@ async function saveSettings() {
     hideEmptySidebarSections: hideEmptySidebarSectionsInput.checked,
     hidePullRequestParticipants: hidePullRequestParticipantsInput.checked,
     hidePullRequestMergeStatus: hidePullRequestMergeStatusInput.checked,
+    readyToMergeLabel: readyToMergeLabelInput.value.trim(),
     hidePullRequestCodeButton: hidePullRequestCodeButtonInput.checked,
     hideFooter: hideFooterInput.checked,
     openCodeInVsCodeWeb: openCodeInVsCodeWebInput.checked,
@@ -685,6 +689,7 @@ hidePullRequestMilestoneInput.addEventListener('change', () => void saveSettings
 hideEmptySidebarSectionsInput.addEventListener('change', () => void saveSettings());
 hidePullRequestParticipantsInput.addEventListener('change', () => void saveSettings());
 hidePullRequestMergeStatusInput.addEventListener('change', () => void saveSettings());
+readyToMergeLabelInput.addEventListener('change', () => void saveSettings());
 hidePullRequestCodeButtonInput.addEventListener('change', () => void saveSettings());
 hideFooterInput.addEventListener('change', () => void saveSettings());
 openCodeInVsCodeWebInput.addEventListener('change', () => void saveSettings());
