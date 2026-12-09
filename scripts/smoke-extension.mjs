@@ -126,6 +126,58 @@ try {
   await expect(copilot).toBeHidden();
   await options.reload();
   await expect(hideCopilot).toBeChecked();
+  // The method chooser must update the real primary button, never activate it.
+  await options.locator("#settings-tab-pull-requests").click();
+  const method = options.locator("#default-merge-method");
+  await expect(method).toHaveValue("github");
+  await method.selectOption("squash");
+  await expect.poll(async () => (await worker.evaluate(() =>
+    chrome.storage.local.get("defaultMergeMethod"))).defaultMergeMethod).toBe("squash");
+  const pr = await context.newPage();
+  await pr.route("https://github.com/fractured-ci/example/pull/1", route => route.fulfill({
+    contentType: "text/html",
+    body: `<!doctype html><html><body><main><div role="group">
+      <button id="merge-action" type="button">Merge pull request</button>
+      <button id="method-trigger" aria-label="Select merge method" aria-controls="method-menu" aria-expanded="false" type="button">▼</button>
+      <div id="method-menu" role="menu" hidden>
+        <button role="menuitemradio" aria-checked="true" type="button">Create a merge commit</button>
+        <button role="menuitemradio" aria-checked="false" type="button">Squash and merge</button>
+        <button role="menuitemradio" aria-checked="false" type="button" disabled>Rebase and merge</button>
+      </div></div><script>
+      const trigger = document.getElementById("method-trigger");
+      const menu = document.getElementById("method-menu");
+      const primary = document.getElementById("merge-action");
+      primary.addEventListener("click", () => primary.dataset.published = "true");
+      trigger.addEventListener("click", () => {
+        menu.hidden = !menu.hidden;
+        trigger.setAttribute("aria-expanded", String(!menu.hidden));
+      });
+      for (const option of menu.querySelectorAll("button")) {
+        option.addEventListener("click", () => {
+          for (const item of menu.querySelectorAll("button")) item.setAttribute("aria-checked", String(item === option));
+          primary.textContent = option.textContent === "Create a merge commit" ? "Merge pull request" : option.textContent;
+          menu.hidden = true;
+          trigger.setAttribute("aria-expanded", "false");
+        });
+      }
+      </script></main></body></html>`,
+  }));
+  await pr.goto("https://github.com/fractured-ci/example/pull/1");
+  const primary = pr.locator("#merge-action");
+  await expect(primary).toHaveText("Squash and merge");
+  await expect(primary).not.toHaveAttribute("data-published", "true");
+  // Manual override survives DOM mutations on this page.
+  await pr.locator("#method-trigger").click();
+  await pr.getByRole("menuitemradio", { name: "Create a merge commit" }).click();
+  await expect(primary).toHaveText("Merge pull request");
+  await method.selectOption("rebase");
+  await expect(pr.locator("#method-menu")).toBeHidden({ timeout: 5000 });
+  await expect(primary).toHaveText("Merge pull request");
+  await expect(primary).not.toHaveAttribute("data-published", "true");
+  await options.reload();
+  await expect(method).toHaveValue("rebase");
+  await pr.close();
+
   await options.close();
   const openedOptions = context.waitForEvent("page");
   await popup.getByRole("button", { name: "Full settings" }).click();

@@ -2,6 +2,7 @@ const DEFAULT_MUTED_USERS = [];
 
 const commitTitleEmojisInput = document.getElementById('commit-title-emojis');
 const simplifyCommitMessagesInput = document.getElementById('simplify-commit-messages');
+const defaultMergeMethodInput = document.getElementById('default-merge-method');
 const webSquashFormattingInput = document.getElementById('web-squash-formatting-enabled');
 const webSquashOmitEmojiBulletsInput = document.getElementById('web-squash-omit-emoji-bullets');
 const webSquashFilterSyncInput = document.getElementById('web-squash-filter-sync');
@@ -402,6 +403,7 @@ async function loadSettings() {
   const settings = await chrome.storage.local.get({
     commitTitleEmojis: false,
     simplifyCommitMessages: false,
+    defaultMergeMethod: 'github',
     webSquashFormattingEnabled: false,
     webSquashOmitEmojiBullets: false,
     webSquashFilterSync: true,
@@ -466,6 +468,8 @@ async function loadSettings() {
 
   commitTitleEmojisInput.checked = Boolean(settings.commitTitleEmojis);
   simplifyCommitMessagesInput.checked = Boolean(settings.simplifyCommitMessages);
+  defaultMergeMethodInput.value = ['github', 'squash', 'merge', 'rebase'].includes(settings.defaultMergeMethod)
+    ? settings.defaultMergeMethod : 'github';
   webSquashFormattingInput.checked = settings.webSquashFormattingEnabled === true;
   webSquashOmitEmojiBulletsInput.checked = settings.webSquashOmitEmojiBullets === true;
   webSquashFilterSyncInput.checked = settings.webSquashFilterSync !== false;
@@ -595,6 +599,7 @@ async function saveSettings() {
   await chrome.storage.local.set({
     commitTitleEmojis: commitTitleEmojisInput.checked,
     simplifyCommitMessages: simplifyCommitMessagesInput.checked,
+    defaultMergeMethod: defaultMergeMethodInput.value,
     webSquashFormattingEnabled: webSquashFormattingInput.checked,
     webSquashOmitEmojiBullets: webSquashOmitEmojiBulletsInput.checked,
     webSquashFilterSync: webSquashFilterSyncInput.checked,
@@ -664,6 +669,7 @@ async function saveSettings() {
 
 commitTitleEmojisInput.addEventListener('change', () => void saveSettings());
 simplifyCommitMessagesInput.addEventListener('change', () => void saveSettings());
+defaultMergeMethodInput.addEventListener('change', () => void saveSettings());
 webSquashFormattingInput.addEventListener('change', () => void saveSettings());
 webSquashOmitEmojiBulletsInput.addEventListener('change', () => void saveSettings());
 webSquashFilterSyncInput.addEventListener('change', () => void saveSettings());

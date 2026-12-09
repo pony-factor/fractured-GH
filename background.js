@@ -1,6 +1,7 @@
 const DEFAULT_SETTINGS = {
   commitTitleEmojis: false,
   simplifyCommitMessages: false,
+  defaultMergeMethod: "github",
   webSquashFormattingEnabled: false,
   webSquashOmitEmojiBullets: false,
   webSquashFilterSync: true,

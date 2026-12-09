@@ -721,6 +721,22 @@
         <section id="settings-panel-pull-requests" class="settings-panel" role="tabpanel" aria-labelledby="settings-tab-pull-requests" hidden>
 
         <details class="settings-foldout" open>
+          <summary><span>Default merge method</span></summary>
+          <div class="foldout-body">
+            <label class="preference" for="default-merge-method"><span>
+              <strong>Default merge method</strong>
+              <small>Preselect the preferred GitHub merge method when available. You can still change it before confirming.</small>
+            </span></label>
+            <select id="default-merge-method">
+              <option value="github">GitHub default</option>
+              <option value="squash">Squash and merge</option>
+              <option value="merge">Create a merge commit</option>
+              <option value="rebase">Rebase and merge</option>
+            </select>
+          </div>
+        </details>
+
+        <details class="settings-foldout" open>
           <summary><span>Squash merge formatting</span><span class="summary-meta">SweetieBot-style messages</span></summary>
           <div class="foldout-body">
             <label class="preference"><input id="web-squash-formatting-enabled" type="checkbox" /><span>
