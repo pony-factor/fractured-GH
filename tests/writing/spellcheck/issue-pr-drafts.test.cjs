@@ -11,7 +11,7 @@ const source = fs.readFileSync(
 function setup({
   pathname, search = '', submit = 'Comment', bodySelector = 'textarea[name="comment[body]"]',
   draft = false, secondSubmit = null, publishedControls = false, toolbarLayout = 'block',
-  otherFooterContent = false, hostname = 'github.com', commit = false,
+  otherFooterContent = false, hostname = 'github.com', commit = false, suggestion = false,
 }) {
   const events = {};
   const enhancers = [];
@@ -69,7 +69,7 @@ function setup({
     append(...nodes) { this.children.push(...nodes); }
   }
 
-  const form = new Element();
+  const form = new Element(suggestion ? 'Apply suggestion' : '');
   const body = new Element('Original text');
   const title = new Element('Issue title');
   const controls = [new Element(submit)];
@@ -324,4 +324,14 @@ test('spellcheck Undo action is a legible rounded pill', () => {
   assert.ok(undoStyle.includes('border-radius: 999px;'));
   assert.ok(undoStyle.includes('font-size: 14px;'));
   assert.ok(undoStyle.includes('padding: 5px 14px;'));
+});
+
+
+test('offers context-based title generation only in the Apply suggestion commit dialog on a PR', () => {
+  const pathname = '/stellar/stellar-docs/pull/2398';
+  const app = setup({ pathname, submit: 'Commit changes', commit: true, suggestion: true });
+  assert.equal(app.enhancers.length, 1);
+  assert.equal(app.enhancers[0].title, 'Generate commit title from the review suggestion and PR context');
+  assert.equal(app.actions.children.length, 1);
+  assert.equal(setup({ pathname, submit: 'Commit changes', commit: true }).enhancers.length, 0);
 });

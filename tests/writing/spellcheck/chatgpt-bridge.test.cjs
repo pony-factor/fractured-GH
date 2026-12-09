@@ -376,3 +376,23 @@ test('allows plugin formatting of visible discussion URLs without relaxing prote
   assert.match(prompt, /exact original URL as the Markdown destination/);
   assert.match(prompt, /Do not apply this exception to any protected marker/);
 });
+
+
+test('generates a suggestion commit title from review context instead of spellchecking the default filename', () => {
+  const bridge = harness();
+  const job = {
+    kind: 'commit', original: { title: 'Update docs/headers.mdx', body: 'Keep my description' },
+    suggestionContext: { pullRequest: 'https://github.com/stellar/stellar-docs/pull/2398',
+      title: 'Separate Ledgers page into entries and headers',
+      review: 'Doxie: Drop the new LedgerHeader claim',
+      suggestedDiff: '-The hashes reference an earlier ledger’s XDR-encoded LedgerHeader.' },
+  };
+  assert.equal(bridge.shouldGenerateTitle(job), true);
+  const prompt = bridge.buildPrompt(job);
+  assert.match(prompt, /Generate a new Git commit title/);
+  assert.match(prompt, /Drop the new LedgerHeader claim/);
+  assert.match(prompt, /Suggested diff|suggestedDiff/);
+  assert.match(prompt, /unrelated PR changes/);
+  assert.match(prompt, /extended description will be preserved/);
+  assert.equal(bridge.shouldGenerateTitle({ ...job, suggestionContext: undefined }), false);
+});

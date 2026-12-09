@@ -13,6 +13,7 @@
   let wrapDiffLines = true;
   let sidebarUrl = null;
   let sidebarFields = null;
+  let pendingSuggestion = null;
 
   const TITLE_SELECTORS = [
     'input[name="issue[title]"]',
@@ -295,21 +296,83 @@
     return body ? { kind: 'comment', title: null, body } : null;
   }
 
+  function onPullRequest() {
+    return location.hostname === 'github.com'
+      && /^\/[^/]+\/[^/]+\/pull\/\d+(?:\/|$)/.test(location.pathname);
+  }
+
+  function commitDialog(control) {
+    return control.closest(COMMIT_DIALOG) || control.closest('details-dialog');
+  }
+
+  function isSuggestionDialog(scope) {
+    if (!onPullRequest() || !scope) return false;
+    if (/^Apply suggestion$/i.test(scope.getAttribute('aria-label') || '')) return true;
+    if ([...scope.querySelectorAll('h1, h2, h3, h4, [role="heading"], .Box-title')]
+      .some((heading) => /^Apply suggestion$/i.test(controlText(heading)))) return true;
+    return /^\s*Apply suggestion\b/i.test(scope.textContent || '');
+  }
+
+  function contextText(element, limit = 24000) {
+    const value = (element?.innerText || element?.textContent || '').trim();
+    return value.length > limit ? value.slice(0, limit) + '\n[Context truncated]' : value;
+  }
+
+  function suggestionContext(origin) {
+    if (!onPullRequest() || !origin) return null;
+    let block = null;
+    let diff = null;
+    // The suggestion may have an adjacent details-dialog or a portaled modal.
+    // Find its own diff, rather than harvesting unrelated review suggestions.
+    for (let node = origin; node && node !== document.body; node = node.parentElement) {
+      const text = node.textContent || '';
+      const candidate = node.querySelector('table, .js-suggested-change, .suggested-change, [data-testid="suggested-change"]');
+      if (candidate && /\bSuggested change\b/i.test(text) && /\bApply suggestion\b/i.test(text)) {
+        block = node;
+        diff = candidate;
+        break;
+      }
+      if (node.matches?.('.timeline-item, #discussion_bucket, main, [role="main"]')) break;
+    }
+    if (!block || !contextText(diff)) return null;
+    const review = block.closest('.js-inline-comments-container, .review-thread, .js-review-thread, .review-comment, .timeline-comment, [data-testid="review-thread"], [id^="discussion_r"]')
+      || block.parentElement;
+    const file = block.closest('[data-path], [data-file-path], .file, [data-testid="file-diff"]');
+    return {
+      pullRequest: location.href,
+      title: contextText(document.querySelector('.js-issue-title, [data-testid="issue-title"], h1'), 2000),
+      header: contextText(document.querySelector('#partial-discussion-header, .gh-header, [data-testid="pull-request-header"]'), 8000),
+      description: contextText(document.querySelector('[data-testid="issue-body"], .js-discussion .timeline-comment .comment-body')),
+      filePath: file?.getAttribute('data-path') || file?.getAttribute('data-file-path') || '',
+      surroundingDiff: contextText(file),
+      review: contextText(review),
+      suggestedDiff: contextText(diff),
+    };
+  }
+
+  function captureSuggestion(event) {
+    if (!onPullRequest() || !(event.target instanceof Element)) return;
+    const trigger = event.target.closest('button, summary, [role="button"]');
+    if (!trigger || !/^Apply suggestion$/i.test(controlText(trigger))) return;
+    pendingSuggestion = { url: location.href, trigger, context: suggestionContext(trigger) };
+  }
+
   function fieldsFor(scope, control) {
     if (COMMIT_ACTION.test(controlText(control))) {
+      const suggestion = isSuggestionDialog(scope);
       if (location.hostname !== 'github.com'
-        || !/^\/[^/]+\/[^/]+\/(?:edit|new)\//.test(location.pathname)
-        || !scope.closest(COMMIT_DIALOG)) return null;
+        || (!suggestion && !/^\/[^/]+\/[^/]+\/(?:edit|new)\//.test(location.pathname))
+        || !commitDialog(scope)) return null;
       const title = pickField(scope, ['input[type="text"], input:not([type])']);
-      const body = pickField(scope, ['textarea[placeholder*="extended description" i]']);
-      return visible(title) && visible(body) ? { kind: 'commit', title, body } : null;
+      const body = pickField(scope, ['textarea[placeholder*="extended description" i]', ...(suggestion ? ['textarea'] : [])]);
+      return visible(title) && visible(body) ? { kind: 'commit', title, body, ...(suggestion ? { suggestion: true } : {}) } : null;
     }
     return draftFields(scope) || commentFields(scope, control);
   }
 
   function scopeFor(control) {
     const direct = COMMIT_ACTION.test(controlText(control))
-      ? control.closest(COMMIT_DIALOG)
+      ? commitDialog(control)
       : control.closest(EDITOR_SCOPE);
     // Form/dialog controls must own their editor. Never fall through to an
     // unrelated composer elsewhere on the issue or PR page.
@@ -369,7 +432,7 @@
   function sidebar() {
     injectStyles();
     const host = sidebarFields?.kind === 'commit'
-      ? sidebarFields.body.closest(COMMIT_DIALOG) || document.body
+      ? commitDialog(sidebarFields.body) || document.body
       : document.body;
     let aside = document.getElementById(SIDEBAR_ID);
     if (aside) {
@@ -788,7 +851,16 @@
       title: fields.title?.value ?? '',
       body: fields.body.value,
     };
-    if (!original.title.trim() && !original.body.trim()) return;
+    if (!original.title.trim() && !original.body.trim() && !fields.suggestion) return;
+
+    const suggestion = fields.suggestion
+      ? suggestionContext(scope) || (pendingSuggestion?.url === location.href
+        && pendingSuggestion.trigger.isConnected ? pendingSuggestion.context : null)
+      : null;
+    if (fields.suggestion && !suggestion) {
+      showSidebar({ status: 'Could not locate the selected suggestion diff. Reopen Apply suggestion and try again.', error: true });
+      return;
+    }
 
     const job = {
       id: randomJobId(),
@@ -796,6 +868,7 @@
       sourceUrl: location.href,
       createdAt: Date.now(),
       kind: fields.kind || 'draft',
+      ...(suggestion ? { suggestionContext: suggestion } : {}),
       original,
     };
 
@@ -804,7 +877,9 @@
     sidebarFields = fields;
     control.disabled = true;
     control.textContent = '…';
-    showSidebar({ status: fields.kind === 'commit'
+    showSidebar({ status: fields.suggestion
+      ? 'Generating a commit title from the GitHub suggestion and PR context…'
+      : fields.kind === 'commit'
       ? 'Running Spellcheck Only on the commit message…'
       : fields.kind === 'comment'
       ? 'Correcting the comment…'
@@ -888,7 +963,7 @@
 
     const pendingImages = images?.snapshotPending?.(fields.body) || [];
     if (fields.title) setControlValue(fields.title, result.title);
-    setControlValue(fields.body, result.body);
+    if (!fields.suggestion) setControlValue(fields.body, result.body);
     let status;
     let error = false;
     try {
@@ -958,7 +1033,9 @@
     button.type = 'button';
     button.className = BUTTON_CLASS;
     button.textContent = '✨';
-    button.title = fields.kind === 'commit'
+    button.title = fields.suggestion
+      ? 'Generate commit title from the review suggestion and PR context'
+      : fields.kind === 'commit'
       ? 'Spellcheck Only'
       : fields.kind === 'comment'
       ? 'Spellcheck this comment'
@@ -1058,6 +1135,7 @@
     if (event.detail?.success && sidebarFields
       && event.target.contains(sidebarFields.body)) dismissSidebar();
   });
+  document.addEventListener('click', captureSuggestion, true);
   document.addEventListener('input', scheduleScan, true);
   document.addEventListener('change', scheduleScan, true);
   window.addEventListener('popstate', scheduleScan);
