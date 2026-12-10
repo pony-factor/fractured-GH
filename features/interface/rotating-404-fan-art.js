@@ -17,6 +17,42 @@
   let loading = false;
   let unavailable = false;
   let currentPageUrl = location.href;
+  let stopped = false;
+
+  function contextInvalidated(error) {
+    return /extension context invalidated/i.test(error?.message || String(error));
+  }
+
+  function contextAvailable() {
+    return Boolean(chrome.runtime?.id);
+  }
+
+  function stop() {
+    if (stopped) return;
+    stopped = true;
+    enabled = false;
+    observer.disconnect();
+    document.removeEventListener('turbo:load', scheduleRefresh);
+    document.removeEventListener('pjax:end', scheduleRefresh);
+    window.removeEventListener('popstate', scheduleRefresh);
+    document.removeEventListener('visibilitychange', onVisibilityChanged);
+    // Chrome may already have discarded the extension event listeners.
+    try {
+      chrome.storage.onChanged.removeListener(onStorageChanged);
+    } catch (error) {
+      if (contextAvailable() && !contextInvalidated(error)) throw error;
+    }
+    cleanup();
+    document.getElementById(STYLE_ID)?.remove();
+    document.documentElement?.removeAttribute('data-fractured-404-art-disabled');
+  }
+
+  function checkContext() {
+    if (stopped) return false;
+    if (contextAvailable()) return true;
+    stop();
+    return false;
+  }
 
   function is404Page() {
     if (document.querySelector(STATIC_404_ART + ', #parallax_wrapper, .container-404, .error-404, .illustration-404')) {
@@ -78,7 +114,7 @@
   }
 
   async function rotate() {
-    if (!enabled || !is404Page() || loading || unavailable) return;
+    if (!checkContext() || !enabled || !is404Page() || loading || unavailable) return;
     const original = originalArtwork();
     if (!original || !original.isConnected) return;
     loading = true;
@@ -88,6 +124,7 @@
         type: 'fractured:load-404-fan-art',
         excludeId: lastArtId,
       });
+      if (!checkContext()) return;
       if (!art?.ok) throw new Error(art?.error || 'Artwork unavailable');
       if (!enabled || !is404Page() || currentGeneration !== generation || !original.isConnected) return;
       const image = new Image();
@@ -96,6 +133,7 @@
       image.decoding = 'async';
       image.src = art.imageDataUrl;
       await image.decode();
+      if (!checkContext()) return;
       if (!enabled || !is404Page() || currentGeneration !== generation || !original.isConnected) return;
       let panel = document.getElementById(PANEL_ID);
       if (!panel) {
@@ -140,10 +178,14 @@
       ensureStyle();
       if (timer === null) {
         timer = setInterval(() => {
-          if (document.visibilityState === 'visible') void rotate();
+          if (checkContext() && document.visibilityState === 'visible') void rotate();
         }, ROTATION_MS);
       }
     } catch (error) {
+      if (contextInvalidated(error) || !contextAvailable()) {
+        stop();
+        return;
+      }
       if (currentGeneration !== generation || !original.isConnected) return;
       if (!document.getElementById(PANEL_ID)) unavailable = true;
       console.warn('[Fractured GitHub] 404 fan art unavailable:', error);
@@ -154,6 +196,7 @@
 
   function refresh() {
     refreshQueued = false;
+    if (!checkContext()) return;
     document.documentElement?.toggleAttribute('data-fractured-404-art-disabled', settingsLoaded && !enabled);
     if (currentPageUrl !== location.href) {
       currentPageUrl = location.href;
@@ -168,34 +211,47 @@
   }
 
   function scheduleRefresh() {
-    if (refreshQueued) return;
+    if (stopped || refreshQueued) return;
     refreshQueued = true;
     queueMicrotask(refresh);
   }
 
-  chrome.storage.onChanged.addListener((changes, area) => {
-    if (area !== 'local' || !changes[KEY]) return;
+  function onStorageChanged(changes, area) {
+    if (!checkContext() || area !== 'local' || !changes[KEY]) return;
     updateEnabled(changes[KEY].newValue ?? true);
-  });
-  document.addEventListener('turbo:load', scheduleRefresh);
-  document.addEventListener('pjax:end', scheduleRefresh);
-  window.addEventListener('popstate', scheduleRefresh);
-  document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'visible') scheduleRefresh();
-  });
+  }
+
+  function onVisibilityChanged() {
+    if (checkContext() && document.visibilityState === 'visible') scheduleRefresh();
+  }
 
   function updateEnabled(value) {
+    if (!checkContext()) return;
     settingsLoaded = true;
     enabled = Boolean(value);
     if (!enabled) cleanup();
     scheduleRefresh();
   }
 
-  new MutationObserver(scheduleRefresh).observe(document, {
-    childList: true,
-    subtree: true,
-  });
-  void chrome.storage.local.get({ [KEY]: true }).then(values => {
-    updateEnabled(values[KEY]);
-  }, () => updateEnabled(false));
+  const observer = new MutationObserver(scheduleRefresh);
+  if (!checkContext()) return;
+  document.addEventListener('turbo:load', scheduleRefresh);
+  document.addEventListener('pjax:end', scheduleRefresh);
+  window.addEventListener('popstate', scheduleRefresh);
+  document.addEventListener('visibilitychange', onVisibilityChanged);
+  observer.observe(document, { childList: true, subtree: true });
+
+  function settingsFailed(error) {
+    if (contextInvalidated(error) || !contextAvailable()) stop();
+    else updateEnabled(false);
+  }
+
+  try {
+    chrome.storage.onChanged.addListener(onStorageChanged);
+    void chrome.storage.local.get({ [KEY]: true }).then(values => {
+      updateEnabled(values[KEY]);
+    }, settingsFailed);
+  } catch (error) {
+    settingsFailed(error);
+  }
 })();
