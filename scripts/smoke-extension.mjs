@@ -150,6 +150,7 @@ try {
       primary.addEventListener("click", () => primary.dataset.published = "true");
       trigger.addEventListener("click", () => {
         menu.hidden = !menu.hidden;
+        if (!menu.hidden) trigger.dataset.openCount = String(Number(trigger.dataset.openCount || 0) + 1);
         trigger.setAttribute("aria-expanded", String(!menu.hidden));
       });
       for (const option of menu.querySelectorAll("button")) {
@@ -171,6 +172,8 @@ try {
   await pr.getByRole("menuitemradio", { name: "Create a merge commit" }).click();
   await expect(primary).toHaveText("Merge pull request");
   await method.selectOption("rebase");
+  // Ensure the unavailable-method attempt actually ran before checking that its menu closes.
+  await expect(pr.locator("#method-trigger")).toHaveAttribute("data-open-count", "3");
   await expect(pr.locator("#method-menu")).toBeHidden({ timeout: 5000 });
   await expect(primary).toHaveText("Merge pull request");
   await expect(primary).not.toHaveAttribute("data-published", "true");

@@ -14,6 +14,7 @@
   let attempted = false;
   let pending = null;
   let scheduled = false;
+  let pageReady = false;
 
   function methodFor(text) {
     const normalized = String(text || "").trim().replace(/\s+/g, " ");
@@ -78,6 +79,8 @@
   }
 
   function scan() {
+    // At document_start the parser can expose controls before their click handlers exist.
+    if (!pageReady) return;
     const nextRoute = location.pathname;
     if (route !== nextRoute) {
       finish();
@@ -142,6 +145,15 @@
   if (typeof module !== "undefined" && module.exports) {
     module.exports = { methodFor, isTrigger, choiceFor };
     return;
+  }
+
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", () => {
+      pageReady = true;
+      schedule();
+    }, { once: true });
+  } else {
+    pageReady = true;
   }
 
   const observer = new MutationObserver(schedule);
