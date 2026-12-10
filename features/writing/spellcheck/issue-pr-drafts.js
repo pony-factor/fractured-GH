@@ -311,22 +311,42 @@
     return body ? { kind: 'comment', title: null, body } : null;
   }
 
+  function isDeletePage() {
+    return location.hostname === 'github.com'
+      && /^\/[^/]+\/[^/]+\/delete\/.+/.test(location.pathname);
+  }
+
+  function isCommitAction(control) {
+    const text = controlText(control);
+    return COMMIT_ACTION.test(text)
+      || (isDeletePage() && /^(?:delete file|commit deletion|propose deletion)$/i.test(text));
+  }
+
   function fieldsFor(scope, control) {
-    if (COMMIT_ACTION.test(controlText(control))) {
+    if (isCommitAction(control)) {
+      const deleting = isDeletePage();
       if (location.hostname !== 'github.com'
-        || !/^\/[^/]+\/[^/]+\/(?:edit|new)\//.test(location.pathname)
-        || !scope.closest(COMMIT_DIALOG)) return null;
-      const title = pickField(scope, ['input[type="text"], input:not([type])']);
-      const body = pickField(scope, ['textarea[placeholder*="extended description" i]']);
+        || !/^\/[^/]+\/[^/]+\/(?:edit|new|delete)\//.test(location.pathname)
+        || (!scope.closest(COMMIT_DIALOG) && !(deleting && scope === control.closest('form')))) return null;
+      const title = pickField(scope, [
+        'input#commit-message-input', 'input[name="message"]', 'input[aria-label="Commit message" i]',
+        'input[type="text"], input:not([type])',
+      ]);
+      const body = pickField(scope, [
+        'textarea[placeholder*="extended description" i]',
+        ...(deleting ? ['textarea[name="description"]', 'textarea[aria-label*="description" i]', 'textarea#commit-description-textarea'] : []),
+      ]);
       return visible(title) && visible(body) ? { kind: 'commit', title, body } : null;
     }
     return draftFields(scope) || commentFields(scope, control);
   }
 
   function scopeFor(control) {
-    const direct = COMMIT_ACTION.test(controlText(control))
-      ? control.closest(COMMIT_DIALOG)
+    const committing = isCommitAction(control);
+    const direct = committing
+      ? control.closest(COMMIT_DIALOG) || (isDeletePage() ? control.closest('form') : null)
       : control.closest(EDITOR_SCOPE);
+    if (committing && !direct) return null;
     // Form/dialog controls must own their editor. Never fall through to an
     // unrelated composer elsewhere on the issue or PR page.
     if (direct) return fieldsFor(direct, control) ? direct : null;
@@ -359,7 +379,7 @@
     // submission buttons; their text used to match the loose word search.
     return (/^(create|submit|open|update|save)\b/i.test(text)
       || /^(comment|reply|add single comment|start a review)$/i.test(text)
-      || COMMIT_ACTION.test(text))
+      || isCommitAction(control))
       && !/\b(cancel|preview|close)\b/i.test(text);
   }
 

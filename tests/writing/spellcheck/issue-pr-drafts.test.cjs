@@ -12,7 +12,7 @@ function setup({
   pathname, search = '', submit = 'Comment', bodySelector = 'textarea[name="comment[body]"]',
   draft = false, secondSubmit = null, publishedControls = false, toolbarLayout = 'block',
   otherFooterContent = false, hostname = 'github.com', commit = false,
-  issueForm = false, multipleTextareas = false,
+  issueForm = false, multipleTextareas = false, deletionForm = false,
 }) {
   const events = {};
   const enhancers = [];
@@ -41,7 +41,8 @@ function setup({
     addEventListener() {}
     closest(selector) {
       if (selector === 'form, dialog, [role="dialog"]') return this.form;
-      if (commit && selector === 'dialog, [role="dialog"]') return this.form || form;
+      if (commit && !deletionForm && selector === 'dialog, [role="dialog"]') return this.form || form;
+      if (deletionForm && selector === 'form') return this.form || null;
       return null;
     }
     before(actions) {
@@ -60,7 +61,9 @@ function setup({
       // cards and unrelated ancestors must not pretend to own that textarea.
       if (this !== form) return [];
       if (commit && selector === 'input[type="text"], input:not([type])') return [title];
-      if (commit && selector === 'textarea[placeholder*="extended description" i]') return [body];
+      if (commit && !deletionForm && selector === 'textarea[placeholder*="extended description" i]') return [body];
+      if (deletionForm && selector === 'input[name="message"]') return [title];
+      if (deletionForm && selector === 'textarea[name="description"]') return [body];
       if (draft && selector === 'input[name="issue[title]"]') return [title];
       if (draft && selector === 'textarea[name="issue[body]"]') return [body];
       if (issueForm && selector === 'input#issue-form-title') return [title];
@@ -161,6 +164,24 @@ test('adds only Spellcheck Only to the file editor commit dialog', () => {
   assert.equal(setup({ pathname, submit: 'Commit changes' }).enhancers.length, 0);
   assert.equal(setup({
     pathname: '/stellar/stellar-docs/pull/1', submit: 'Commit changes', commit: true,
+  }).enhancers.length, 0);
+});
+
+test('adds spellcheck to file deletion commits, including standalone forms', () => {
+  const pathname = '/example/repo/delete/main/docs/obsolete.md';
+  for (const submit of ['Commit changes', 'Propose changes', 'Delete file']) {
+    for (const deletionForm of [false, true]) {
+      const app = setup({ pathname, submit, commit: true, deletionForm });
+      assert.equal(app.enhancers.length, 1, submit);
+      assert.equal(app.enhancers[0].title, 'Spellcheck Only');
+      assert.deepEqual(app.actions.children.map(node => node.className), ['fractured-spellcheck-enhancer']);
+      app.events['turbo:load']();
+      assert.equal(app.enhancers.length, 1);
+    }
+  }
+  assert.equal(setup({ pathname, submit: 'Delete file' }).enhancers.length, 0);
+  assert.equal(setup({
+    pathname: '/example/repo/edit/main/docs/obsolete.md', submit: 'Delete file', commit: true,
   }).enhancers.length, 0);
 });
 
