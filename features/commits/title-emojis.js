@@ -355,13 +355,21 @@
   }
 
   function commitScope(field) {
-    return field.closest('form, [role="dialog"], [data-testid*="commit" i], [data-testid*="merge" i]') || field.parentElement;
+    return field.closest('form, dialog, [role="dialog"], [data-testid*="commit" i], [data-testid*="merge" i]') || field.parentElement;
+  }
+
+  function isDeletePage() {
+    return /^\/[^/]+\/[^/]+\/delete\/.+/.test(window.location.pathname);
   }
 
   function hasCommitAction(scope) {
     if (!scope) return false;
     const controls = scope.querySelectorAll('button, input[type="submit"], input[type="button"]');
-    return Array.from(controls).some((control) => COMMIT_ACTION_RE.test(control.textContent || control.value || ''));
+    return Array.from(controls).some((control) => {
+      const text = (control.textContent || control.value || control.getAttribute('aria-label') || '').trim();
+      return COMMIT_ACTION_RE.test(text)
+        || (isDeletePage() && /^(?:delete file|commit deletion|propose deletion)$/i.test(text));
+    });
   }
 
   function isManagedSquash(field) {
@@ -380,9 +388,19 @@
     const explicitTitle = /\b(commit (?:message|title|summary)|commitmessage|committitle)\b/.test(descriptor);
     const commitNamed = /\bcommit\b/.test(descriptor) && /\b(message|title|summary)\b/.test(descriptor);
     const genericMessage = /^(?:message|summary)$/.test(descriptor);
-    if (!explicitTitle && !commitNamed && !genericMessage) return false;
+    // The deletion form can label the title simply "Message" in several
+    // attributes, so the combined descriptor is not necessarily one word.
+    const deletionMessage = isDeletePage()
+      && /^(?:message|summary)(?: (?:message|summary))*$/.test(descriptor);
+    if (!explicitTitle && !commitNamed && !genericMessage && !deletionMessage) return false;
 
     const scope = commitScope(field);
+    if (isDeletePage()) {
+      // GitHub may nest the fields in a commit panel inside the actual
+      // deletion dialog or form, with the submit control in its footer.
+      const owner = field.closest('dialog, [role="dialog"]') || field.closest('form');
+      return hasCommitAction(owner) || hasCommitAction(scope);
+    }
     return hasCommitAction(scope) || /\b(commit|merge|squash|rebase|propose)\b/i.test(scope?.textContent || '');
   }
 
