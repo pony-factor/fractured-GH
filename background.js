@@ -1,6 +1,7 @@
 const DEFAULT_SETTINGS = {
   commitTitleEmojis: false,
   simplifyCommitMessages: false,
+  ludicrousMode: false,
   webSquashFormattingEnabled: false,
   webSquashOmitEmojiBullets: false,
   webSquashFilterSync: true,

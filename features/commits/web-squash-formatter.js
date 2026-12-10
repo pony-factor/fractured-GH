@@ -6,9 +6,10 @@
   const SYNC = /^(?:🔄\s*)?Sync (?:brach|branch) to main(?:\s*\(#\d+\))?$/i;
   const EMOJI = /^(?:\p{Extended_Pictographic}|\p{Regional_Indicator}{2})/u;
   const selectors = "input:not([type]), input[type=\"text\"], textarea";
-  let settings = { webSquashFormattingEnabled: false, webSquashOmitEmojiBullets: false,
+  let settings = { ludicrousMode: false, webSquashFormattingEnabled: false, webSquashOmitEmojiBullets: false,
     webSquashFilterSync: true, webSquashSeparator: "underscores" };
   let pending = false;
+  const automaticallyFormatted = new WeakSet();
 
   function prInfo() {
     const match = /^\/([^/]+)\/([^/]+)\/pull\/(\d+)(?:\/|$)/.exec(location.pathname);
@@ -157,10 +158,16 @@
     status.textContent = body === null
       ? "PR title applied. Description preserved because it is not a commit list. Review before confirming the merge."
       : "SweetieBot formatting applied. Review before confirming the merge.";
+    return true;
+  }
+
+  function applyAutomatically(scope, fields, status) {
+    if (!settings.ludicrousMode || automaticallyFormatted.has(fields.body)) return;
+    if (apply(scope, status)) automaticallyFormatted.add(fields.body);
   }
 
   function scan() {
-    if (!settings.webSquashFormattingEnabled || !prInfo()) return;
+    if ((!settings.webSquashFormattingEnabled && !settings.ludicrousMode) || !prInfo()) return;
     const scopes = new Set(document.querySelectorAll("#merge_pull_request_form, form, [role=\"dialog\"]"));
     // React merge panels may have no form or dialog ancestor. Find the nearest
     // shared container with both fields and the explicit squash action.
@@ -172,7 +179,13 @@
     for (const scope of scopes) {
       const fields = mergeFields(scope);
       const confirm = squashAction(scope);
-      if (!fields || !confirm || scope.querySelector("[" + MARK + "]")) continue;
+      if (!fields || !confirm) continue;
+      const existing = scope.querySelector("[" + MARK + "]");
+      if (existing) {
+        const status = existing.nextElementSibling;
+        if (status?.getAttribute("role") === "status") applyAutomatically(scope, fields, status);
+        continue;
+      }
       const button = document.createElement("button");
       button.type = "button";
       button.className = "Button Button--secondary Button--small";
@@ -195,6 +208,7 @@
       // GitHub's full-width confirmation button without overflowing into Cancel.
       confirm.insertAdjacentElement("beforebegin", actions);
       actions.append(button, status, confirm);
+      applyAutomatically(scope, fields, status);
     }
   }
 
@@ -208,7 +222,7 @@
   function configure(next) {
     settings = { ...settings, ...next };
     observer.disconnect();
-    if (!settings.webSquashFormattingEnabled) {
+    if (!settings.webSquashFormattingEnabled && !settings.ludicrousMode) {
       document.querySelectorAll("[" + MARK + "]").forEach(button => {
         const actions = button.closest("[" + ACTIONS + "]");
         if (button.nextElementSibling?.getAttribute("role") === "status") button.nextElementSibling.remove();
