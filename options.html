@@ -787,6 +787,19 @@
 
         <details class="settings-foldout" open>
           <summary>
+            <span>Merge readiness</span>
+            <span class="summary-meta">Customize the ready status</span>
+          </summary>
+          <div class="foldout-body">
+            <label for="ready-to-merge-label">Ready to merge label override</label>
+            <input id="ready-to-merge-label" type="text" maxlength="100"
+              placeholder="Ready to merge" aria-describedby="ready-to-merge-label-help" />
+            <small id="ready-to-merge-label-help">For example, Ready to flip. Leave blank to use GitHub's wording. Only the heading changes, not merge eligibility.</small>
+          </div>
+        </details>
+
+        <details class="settings-foldout" open>
+          <summary>
             <span>Heading actions</span>
             <span class="summary-meta">Buttons above pull request titles</span>
           </summary>
