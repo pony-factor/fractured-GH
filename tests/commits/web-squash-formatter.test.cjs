@@ -152,12 +152,19 @@ for (const [label, shouldFormat] of [
         ? [{ textContent: label }] : [title, body]; },
     };
     const status = {};
-    apply(scope, status);
+    const check = { hidden: true };
+    apply(scope, status, check);
     assert.equal(title.value, shouldFormat
       ? "✒️ Add constituency quotations and reply-intent prompts (#3)" : "Old commit title");
     assert.equal(body.value, shouldFormat ? "- 🌱 Add quote file\n- ✒️ Add prompts" : originalBody);
     if (shouldFormat) assert.match(status.textContent, /formatting applied/i);
     else assert.equal(status.textContent, undefined);
+    assert.equal(check.hidden, !shouldFormat);
+    if (shouldFormat) {
+      check.hidden = true;
+      apply(scope, status, check);
+      assert.equal(check.hidden, false);
+    }
   });
 }
 
@@ -223,7 +230,9 @@ test("single-commit prose and credits survive applying the exact PR title", () =
       ? [{ textContent: "Confirm squash and merge" }] : [title, body]; },
   };
   const status = {};
-  context.helpers.apply(scope, status);
+  const check = { hidden: true };
+  context.helpers.apply(scope, status, check);
+  assert.equal(check.hidden, false);
   assert.equal(body.value, description);
   assert.match(status.textContent, /Description preserved/);
 });
@@ -231,6 +240,9 @@ test("the formatter uses one named actions wrapper and preserves the native grid
   assert.match(source, /const ACTIONS = "data-fractured-squash-format-actions"/);
   assert.match(source, /actions\.setAttribute\(ACTIONS, ""\)/);
   assert.match(source, /actions\.style\.display = "inline-grid"/);
+  assert.match(source, /check\.hidden = true/);
+  assert.match(source, /check\.style\.color = "var\(--fgColor-success, #1a7f37\)"/);
+  assert.match(source, /button\.append\(check\)/);
   assert.match(source, /button\.closest\("\[" \+ ACTIONS \+ "\]"\)/);
   assert.match(source, /actions\.replaceWith\(\.\.\.actions\.childNodes\)/);
 });
@@ -246,14 +258,18 @@ test("Ludicrous Mode applies the wand once per squash draft without publishing",
     querySelectorAll(selector) { return selector.includes("button") ? [{ textContent: "Confirm squash and merge" }] : [title, body]; },
   };
   const status = {};
-  context.helpers.applyAutomatically(scope, { title, body }, status);
+  const check = { hidden: true };
+  context.helpers.applyAutomatically(scope, { title, body }, status, check);
+  assert.equal(check.hidden, true);
   assert.equal(title.value, "Old title");
   context.queueMicrotask = () => {};
   context.helpers.configure({ ludicrousMode: true });
-  context.helpers.applyAutomatically(scope, { title, body }, status);
+  context.helpers.applyAutomatically(scope, { title, body }, status, check);
   assert.equal(title.value, "🐛 Fix layout (#42)");
   assert.equal(body.value, "- 🐛 Fix layout");
+  assert.equal(check.hidden, false);
   body.value = "My reviewed description";
-  context.helpers.applyAutomatically(scope, { title, body }, status);
+  context.helpers.applyAutomatically(scope, { title, body }, status, check);
   assert.equal(body.value, "My reviewed description");
+  assert.equal(check.hidden, false);
 });
