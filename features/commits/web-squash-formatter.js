@@ -2,6 +2,7 @@
   "use strict";
   const MARK = "data-fractured-squash-format-button";
   const ACTIONS = "data-fractured-squash-format-actions";
+  const CHECK = "data-fractured-squash-format-check";
   const TRAILER = /^Co-authored-by:\s*(.+?)\s*<([^<>\s]+@[^<>\s]+)>\s*$/i;
   const SYNC = /^(?:🔄\s*)?Sync (?:brach|branch) to main(?:\s*\(#\d+\))?$/i;
   const EMOJI = /^(?:\p{Extended_Pictographic}|\p{Regional_Indicator}{2})/u;
@@ -146,7 +147,7 @@
     field.dispatchEvent(new Event("change", { bubbles: true }));
   }
 
-  function apply(scope, status) {
+  function apply(scope, status, check) {
     const pr = prInfo();
     const fields = mergeFields(scope);
     const title = pr && prTitle(pr.number);
@@ -158,12 +159,13 @@
     status.textContent = body === null
       ? "PR title applied. Description preserved because it is not a commit list. Review before confirming the merge."
       : "SweetieBot formatting applied. Review before confirming the merge.";
+    check.hidden = false;
     return true;
   }
 
-  function applyAutomatically(scope, fields, status) {
+  function applyAutomatically(scope, fields, status, check) {
     if (!settings.ludicrousMode || automaticallyFormatted.has(fields.body)) return;
-    if (apply(scope, status)) automaticallyFormatted.add(fields.body);
+    if (apply(scope, status, check)) automaticallyFormatted.add(fields.body);
   }
 
   function scan() {
@@ -183,7 +185,8 @@
       const existing = scope.querySelector("[" + MARK + "]");
       if (existing) {
         const status = existing.nextElementSibling;
-        if (status?.getAttribute("role") === "status") applyAutomatically(scope, fields, status);
+        const check = existing.querySelector("[" + CHECK + "]");
+        if (status?.getAttribute("role") === "status" && check) applyAutomatically(scope, fields, status, check);
         continue;
       }
       const button = document.createElement("button");
@@ -193,6 +196,15 @@
       button.textContent = "🪄";
       button.title = "Apply SweetieBot formatting";
       button.setAttribute("aria-label", "Apply SweetieBot formatting");
+      const check = document.createElement("span");
+      check.setAttribute(CHECK, "");
+      check.setAttribute("aria-hidden", "true");
+      check.textContent = "✓";
+      check.hidden = true;
+      check.style.color = "var(--fgColor-success, #1a7f37)";
+      check.style.fontSize = "0.75em";
+      check.style.marginInlineStart = "3px";
+      button.append(check);
       const actions = document.createElement("span");
       actions.setAttribute(ACTIONS, "");
       actions.style.display = "inline-grid";
@@ -203,12 +215,12 @@
       const status = document.createElement("span");
       status.setAttribute("role", "status");
       status.className = "sr-only";
-      button.addEventListener("click", () => apply(scope, status));
+      button.addEventListener("click", () => apply(scope, status, check));
       // Keep block-level buttons together. Intrinsic grid columns also contain
       // GitHub's full-width confirmation button without overflowing into Cancel.
       confirm.insertAdjacentElement("beforebegin", actions);
       actions.append(button, status, confirm);
-      applyAutomatically(scope, fields, status);
+      applyAutomatically(scope, fields, status, check);
     }
   }
 
