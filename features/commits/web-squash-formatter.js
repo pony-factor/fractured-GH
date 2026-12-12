@@ -7,9 +7,15 @@
   const SYNC = /^(?:🔄\s*)?Sync (?:brach|branch) to main(?:\s*\(#\d+\))?$/i;
   const EMOJI = /^(?:\p{Extended_Pictographic}|\p{Regional_Indicator}{2})/u;
   const selectors = "input:not([type]), input[type=\"text\"], textarea";
+  const buttonSelector = 'button, input[type="submit"]';
+  const dialogSelector = 'dialog, [role="dialog"], [aria-modal="true"], details-dialog';
+  const menuSelector = '[role="menu"], [role="listbox"], [role="radiogroup"], [role="menuitem"], [role="menuitemradio"], [role="radio"], [role="option"]';
+  const squashLabel = /^squash and merge$/i;
+  const confirmLabel = /^(?:confirm )?squash and merge$/i;
   let settings = { ludicrousMode: false, webSquashFormattingEnabled: false, webSquashOmitEmojiBullets: false,
     webSquashFilterSync: true, webSquashSeparator: "underscores" };
   let pending = false;
+  let mergeIntent = null;
   const automaticallyFormatted = new WeakSet();
 
   function prInfo() {
@@ -117,10 +123,49 @@
     return title && body ? { title, body } : null;
   }
 
+  function actionLabel(button) {
+    return (button.textContent || button.value || "").trim().replace(/\s+/g, " ");
+  }
+
   function squashAction(scope) {
-    return [...scope.querySelectorAll("button, input[type=\"submit\"]")].find(button =>
-      /^(?:(?:confirm )?squash and merge|confirm bypass rules and merge \(squash\))$/i.test(
-        (button.textContent || button.value || "").trim().replace(/\s+/g, " ")));
+    return [...scope.querySelectorAll(buttonSelector)].find(button =>
+      confirmLabel.test(actionLabel(button)) || /^confirm bypass rules and merge \(squash\)$/i.test(actionLabel(button)));
+  }
+
+  function visible(element) {
+    return element.isConnected && element.getClientRects().length
+      && !element.closest('[hidden], [inert], [aria-hidden="true"]')
+      && getComputedStyle(element).visibility === "visible";
+  }
+
+  function available(button) {
+    return visible(button) && !button.matches(":disabled") && !button.closest('[aria-disabled="true"]');
+  }
+
+  function captureSquashClick(event) {
+    if (!event.isTrusted) return;
+    mergeIntent = null;
+    if (!settings.ludicrousMode || event.defaultPrevented || !prInfo()) return;
+    const button = event.target.closest?.(buttonSelector);
+    if (!button || !squashLabel.test(actionLabel(button)) || !available(button)
+      || button.closest(dialogSelector + ", " + menuSelector)) return;
+    const existing = [...document.querySelectorAll(buttonSelector)].filter(control =>
+      confirmLabel.test(actionLabel(control)) && visible(control));
+    mergeIntent = { route: location.pathname, expires: Date.now() + 5000, existing: new Set(existing) };
+    schedule();
+  }
+
+  function confirmAutomatically(confirm, fields) {
+    if (!mergeIntent) return;
+    if (mergeIntent.route !== location.pathname || Date.now() >= mergeIntent.expires) {
+      mergeIntent = null;
+      return;
+    }
+    if (mergeIntent.existing.has(confirm) || !confirmLabel.test(actionLabel(confirm)) || confirm.closest(menuSelector)
+      || !automaticallyFormatted.has(fields.body) || !visible(fields.title) || !visible(fields.body)
+      || !available(confirm)) return;
+    mergeIntent = null;
+    confirm.click();
   }
 
   function isSquash(scope) {
@@ -130,7 +175,7 @@
   function prTitle(number) {
     // Primer portals the confirmation dialog ahead of the page heading. Its
     // own h1 ("Confirm merge") must never become the commit subject.
-    const outsideDialog = element => !element.closest('dialog, [role="dialog"], [aria-modal="true"]');
+    const outsideDialog = element => !element.closest(dialogSelector);
     const element = [...document.querySelectorAll(".js-issue-title, [data-testid=\"issue-title\"], h1 bdi")]
       .find(outsideDialog) || [...document.querySelectorAll("h1")].find(outsideDialog);
     return element ? (element.textContent || "").trim().replace(
@@ -170,7 +215,7 @@
 
   function scan() {
     if ((!settings.webSquashFormattingEnabled && !settings.ludicrousMode) || !prInfo()) return;
-    const scopes = new Set(document.querySelectorAll("#merge_pull_request_form, form, [role=\"dialog\"]"));
+    const scopes = new Set(document.querySelectorAll("#merge_pull_request_form, form, " + dialogSelector));
     // React merge panels may have no form or dialog ancestor. Find the nearest
     // shared container with both fields and the explicit squash action.
     for (const field of document.querySelectorAll(selectors)) {
@@ -187,6 +232,7 @@
         const status = existing.nextElementSibling;
         const check = existing.querySelector("[" + CHECK + "]");
         if (status?.getAttribute("role") === "status" && check) applyAutomatically(scope, fields, status, check);
+        confirmAutomatically(confirm, fields);
         continue;
       }
       const button = document.createElement("button");
@@ -221,6 +267,7 @@
       confirm.insertAdjacentElement("beforebegin", actions);
       actions.append(button, status, confirm);
       applyAutomatically(scope, fields, status, check);
+      confirmAutomatically(confirm, fields);
     }
   }
 
@@ -233,6 +280,7 @@
   const observer = new MutationObserver(schedule);
   function configure(next) {
     settings = { ...settings, ...next };
+    if (!settings.ludicrousMode) mergeIntent = null;
     observer.disconnect();
     if (!settings.webSquashFormattingEnabled && !settings.ludicrousMode) {
       document.querySelectorAll("[" + MARK + "]").forEach(button => {
@@ -245,7 +293,9 @@
       });
       return;
     }
-    observer.observe(document, { childList: true, subtree: true });
+    observer.observe(document, { childList: true, subtree: true, attributes: settings.ludicrousMode,
+      attributeFilter: settings.ludicrousMode
+        ? ["disabled", "aria-disabled", "hidden", "aria-hidden", "inert", "open", "class", "style"] : undefined });
     schedule();
   }
 
@@ -256,6 +306,10 @@
     if (Object.keys(next).length) configure(next);
   });
   void chrome.storage.local.get(settings).then(configure);
+  document.addEventListener("click", captureSquashClick, true);
+  document.addEventListener("keydown", event => {
+    if (event.key === "Escape") mergeIntent = null;
+  }, true);
   document.addEventListener("turbo:load", schedule);
   document.addEventListener("pjax:end", schedule);
   window.addEventListener("popstate", schedule);
