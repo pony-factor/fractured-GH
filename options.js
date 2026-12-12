@@ -2,12 +2,14 @@ const DEFAULT_MUTED_USERS = [];
 
 const commitTitleEmojisInput = document.getElementById('commit-title-emojis');
 const simplifyCommitMessagesInput = document.getElementById('simplify-commit-messages');
+const defaultMergeMethodInput = document.getElementById('default-merge-method');
 const webSquashFormattingInput = document.getElementById('web-squash-formatting-enabled');
 const webSquashOmitEmojiBulletsInput = document.getElementById('web-squash-omit-emoji-bullets');
 const webSquashFilterSyncInput = document.getElementById('web-squash-filter-sync');
 const webSquashSeparatorInput = document.getElementById('web-squash-separator');
 const wrapDiffLinesInput = document.getElementById('wrap-diff-lines');
 const pullRequestSidebarToggleInput = document.getElementById('pull-request-sidebar-toggle-enabled');
+const ludicrousModeInput = document.getElementById('ludicrous-mode');
 const spellcheckUseProjectInput = document.getElementById('spellcheck-use-chatgpt-project');
 const spellcheckProjectUrlInput = document.getElementById('spellcheck-chatgpt-project-url');
 const hideCoauthorOnlyCommitDetailsInput = document.getElementById('hide-coauthor-only-commit-details');
@@ -21,6 +23,7 @@ const hidePullRequestMilestoneInput = document.getElementById('hide-pull-request
 const hideEmptySidebarSectionsInput = document.getElementById('hide-empty-sidebar-sections');
 const hidePullRequestParticipantsInput = document.getElementById('hide-pull-request-participants');
 const hidePullRequestMergeStatusInput = document.getElementById('hide-pull-request-merge-status');
+const readyToMergeLabelInput = document.getElementById('ready-to-merge-label');
 const hidePullRequestCodeButtonInput = document.getElementById('hide-pull-request-code-button');
 const hideFooterInput = document.getElementById('hide-footer');
 const openCodeInVsCodeWebInput = document.getElementById('open-code-in-vscode-web');
@@ -402,12 +405,14 @@ async function loadSettings() {
   const settings = await chrome.storage.local.get({
     commitTitleEmojis: false,
     simplifyCommitMessages: false,
+    defaultMergeMethod: 'github',
     webSquashFormattingEnabled: false,
     webSquashOmitEmojiBullets: false,
     webSquashFilterSync: true,
     webSquashSeparator: 'underscores',
     wrapDiffLines: true,
     pullRequestSidebarToggleEnabled: true,
+    ludicrousMode: false,
     spellcheckUseChatgptProject: false,
     spellcheckChatgptProjectUrl: '',
     hideCoauthorOnlyCommitDetails: false,
@@ -420,6 +425,7 @@ async function loadSettings() {
     hideEmptySidebarSections: false,
     hidePullRequestParticipants: false,
     hidePullRequestMergeStatus: false,
+    readyToMergeLabel: '',
     hidePullRequestCodeButton: false,
     hideFooter: false,
     openCodeInVsCodeWeb: true,
@@ -466,6 +472,8 @@ async function loadSettings() {
 
   commitTitleEmojisInput.checked = Boolean(settings.commitTitleEmojis);
   simplifyCommitMessagesInput.checked = Boolean(settings.simplifyCommitMessages);
+  defaultMergeMethodInput.value = ['github', 'squash', 'merge', 'rebase'].includes(settings.defaultMergeMethod)
+    ? settings.defaultMergeMethod : 'github';
   webSquashFormattingInput.checked = settings.webSquashFormattingEnabled === true;
   webSquashOmitEmojiBulletsInput.checked = settings.webSquashOmitEmojiBullets === true;
   webSquashFilterSyncInput.checked = settings.webSquashFilterSync !== false;
@@ -473,6 +481,7 @@ async function loadSettings() {
     ? settings.webSquashSeparator : 'underscores';
   wrapDiffLinesInput.checked = Boolean(settings.wrapDiffLines);
   pullRequestSidebarToggleInput.checked = Boolean(settings.pullRequestSidebarToggleEnabled);
+  ludicrousModeInput.checked = settings.ludicrousMode === true;
   spellcheckUseProjectInput.checked = settings.spellcheckUseChatgptProject === true;
   spellcheckProjectUrlInput.value = settings.spellcheckChatgptProjectUrl || '';
   hideCoauthorOnlyCommitDetailsInput.checked = Boolean(settings.hideCoauthorOnlyCommitDetails);
@@ -485,6 +494,7 @@ async function loadSettings() {
   hideEmptySidebarSectionsInput.checked = Boolean(settings.hideEmptySidebarSections);
   hidePullRequestParticipantsInput.checked = Boolean(settings.hidePullRequestParticipants);
   hidePullRequestMergeStatusInput.checked = Boolean(settings.hidePullRequestMergeStatus);
+  readyToMergeLabelInput.value = typeof settings.readyToMergeLabel === 'string' ? settings.readyToMergeLabel : '';
   hidePullRequestCodeButtonInput.checked = Boolean(settings.hidePullRequestCodeButton);
   hideFooterInput.checked = Boolean(settings.hideFooter);
   openCodeInVsCodeWebInput.checked = Boolean(settings.openCodeInVsCodeWeb);
@@ -595,12 +605,14 @@ async function saveSettings() {
   await chrome.storage.local.set({
     commitTitleEmojis: commitTitleEmojisInput.checked,
     simplifyCommitMessages: simplifyCommitMessagesInput.checked,
+    defaultMergeMethod: defaultMergeMethodInput.value,
     webSquashFormattingEnabled: webSquashFormattingInput.checked,
     webSquashOmitEmojiBullets: webSquashOmitEmojiBulletsInput.checked,
     webSquashFilterSync: webSquashFilterSyncInput.checked,
     webSquashSeparator: webSquashSeparatorInput.value,
     wrapDiffLines: wrapDiffLinesInput.checked,
     pullRequestSidebarToggleEnabled: pullRequestSidebarToggleInput.checked,
+    ludicrousMode: ludicrousModeInput.checked,
     spellcheckUseChatgptProject: spellcheckUseProjectInput.checked,
     spellcheckChatgptProjectUrl: projectUrl || providedProjectUrl,
     hideCoauthorOnlyCommitDetails: hideCoauthorOnlyCommitDetailsInput.checked,
@@ -613,6 +625,7 @@ async function saveSettings() {
     hideEmptySidebarSections: hideEmptySidebarSectionsInput.checked,
     hidePullRequestParticipants: hidePullRequestParticipantsInput.checked,
     hidePullRequestMergeStatus: hidePullRequestMergeStatusInput.checked,
+    readyToMergeLabel: readyToMergeLabelInput.value.trim(),
     hidePullRequestCodeButton: hidePullRequestCodeButtonInput.checked,
     hideFooter: hideFooterInput.checked,
     openCodeInVsCodeWeb: openCodeInVsCodeWebInput.checked,
@@ -664,12 +677,14 @@ async function saveSettings() {
 
 commitTitleEmojisInput.addEventListener('change', () => void saveSettings());
 simplifyCommitMessagesInput.addEventListener('change', () => void saveSettings());
+defaultMergeMethodInput.addEventListener('change', () => void saveSettings());
 webSquashFormattingInput.addEventListener('change', () => void saveSettings());
 webSquashOmitEmojiBulletsInput.addEventListener('change', () => void saveSettings());
 webSquashFilterSyncInput.addEventListener('change', () => void saveSettings());
 webSquashSeparatorInput.addEventListener('change', () => void saveSettings());
 wrapDiffLinesInput.addEventListener('change', () => void saveSettings());
 pullRequestSidebarToggleInput.addEventListener('change', () => void saveSettings());
+ludicrousModeInput.addEventListener('change', () => void saveSettings());
 spellcheckUseProjectInput.addEventListener('change', () => void saveSettings());
 spellcheckProjectUrlInput.addEventListener('input', () => {
   spellcheckProjectUrlInput.setCustomValidity('');
@@ -685,6 +700,7 @@ hidePullRequestMilestoneInput.addEventListener('change', () => void saveSettings
 hideEmptySidebarSectionsInput.addEventListener('change', () => void saveSettings());
 hidePullRequestParticipantsInput.addEventListener('change', () => void saveSettings());
 hidePullRequestMergeStatusInput.addEventListener('change', () => void saveSettings());
+readyToMergeLabelInput.addEventListener('change', () => void saveSettings());
 hidePullRequestCodeButtonInput.addEventListener('change', () => void saveSettings());
 hideFooterInput.addEventListener('change', () => void saveSettings());
 openCodeInVsCodeWebInput.addEventListener('change', () => void saveSettings());

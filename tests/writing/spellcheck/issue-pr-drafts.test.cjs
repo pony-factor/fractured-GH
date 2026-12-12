@@ -12,9 +12,11 @@ function setup({
   pathname, search = '', submit = 'Comment', bodySelector = 'textarea[name="comment[body]"]',
   draft = false, secondSubmit = null, publishedControls = false, toolbarLayout = 'block',
   otherFooterContent = false, hostname = 'github.com', commit = false, suggestion = false,
+  issueForm = false, multipleTextareas = false,
 }) {
   const events = {};
   const enhancers = [];
+  const confirmationBindings = [];
 
   class Element {
     constructor(text = '') {
@@ -62,6 +64,8 @@ function setup({
       if (commit && selector === 'textarea[placeholder*="extended description" i]') return [body];
       if (draft && selector === 'input[name="issue[title]"]') return [title];
       if (draft && selector === 'textarea[name="issue[body]"]') return [body];
+      if (issueForm && selector === 'input#issue-form-title') return [title];
+      if (issueForm && selector === 'textarea') return multipleTextareas ? [body, new Element()] : [body];
       if (!draft && selector === bodySelector) return [body];
       if (!draft && selector === 'textarea') return [body];
       return [];
@@ -128,6 +132,7 @@ function setup({
   vm.runInNewContext(source, {
     document, window, chrome,
     fracturedSpellcheckImageDialog: hostname === 'github.com' ? {} : undefined,
+    fracturedSpellcheckSubmitConfirmation: { bind: (_control, fields) => confirmationBindings.push(fields) },
     Element, Document: class {},
     MutationObserver: class { observe() {} },
     URLSearchParams,
@@ -136,7 +141,7 @@ function setup({
     getComputedStyle: () => ({ display: toolbarLayout, columnGap: '12px' }),
   });
 
-  return { enhancers, events, actions: form.actions, form };
+  return { enhancers, events, actions: form.actions, form, confirmationBindings };
 }
 
 test('adds spellcheck to a newly composed PR conversation comment', () => {
@@ -152,6 +157,7 @@ test('adds only Spellcheck Only to the file editor commit dialog', () => {
   const app = setup({ pathname, submit: 'Commit changes', commit: true });
   assert.equal(app.enhancers.length, 1);
   assert.equal(app.enhancers[0].title, 'Spellcheck Only');
+  assert.equal(app.confirmationBindings.length, 1);
   assert.deepEqual(app.actions.children.map((node) => node.className), [
     'fractured-spellcheck-enhancer',
   ]);
@@ -197,6 +203,31 @@ test('preserves spellcheck on issue title and description drafts', () => {
   });
   assert.equal(app.enhancers.length, 1);
   assert.equal(app.enhancers[0].title, 'Spellcheck title and body; generate a title if blank');
+});
+
+test('supports a structured issue form with one template-specific textarea', () => {
+  const app = setup({
+    pathname: '/brave/brave-browser/issues/new',
+    search: '?template=05_feature_request.yml',
+    submit: 'Create',
+    issueForm: true,
+    bodySelector: 'textarea[id="issue-form-description"]',
+  });
+  assert.equal(app.enhancers.length, 1);
+  assert.equal(app.enhancers[0].title, 'Spellcheck title and body; generate a title if blank');
+  app.events['turbo:load']();
+  assert.equal(app.enhancers.length, 1);
+});
+
+test('does not guess which textarea to proofread in a multi-field issue form', () => {
+  const app = setup({
+    pathname: '/brave/brave-browser/issues/new',
+    search: '?template=bug.yaml',
+    submit: 'Create',
+    issueForm: true,
+    multipleTextareas: true,
+  });
+  assert.equal(app.enhancers.length, 0);
 });
 
 test('adds spellcheck to an existing issue comment', () => {
@@ -332,6 +363,7 @@ test('offers context-based title generation only in the Apply suggestion commit 
   const app = setup({ pathname, submit: 'Commit changes', commit: true, suggestion: true });
   assert.equal(app.enhancers.length, 1);
   assert.equal(app.enhancers[0].title, 'Generate commit title from the review suggestion and PR context');
+  assert.equal(app.confirmationBindings.length, 0, 'suggestions require explicit generation even in Ludicrous Mode');
   assert.equal(app.actions.children.length, 1);
   assert.equal(setup({ pathname, submit: 'Commit changes', commit: true }).enhancers.length, 0);
 });

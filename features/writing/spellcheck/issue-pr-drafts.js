@@ -267,7 +267,23 @@
 
   function draftFields(scope) {
     if (!(scope instanceof Element || scope instanceof Document)) return null;
-    const title = pickField(scope, TITLE_SELECTORS);
+    let title = pickField(scope, TITLE_SELECTORS);
+    if (location.hostname === 'github.com'
+      && /^\/[^/]+\/[^/]+\/issues\/new\/?$/.test(location.pathname)
+      && /\.ya?ml$/i.test(new URLSearchParams(location.search).get('template') || '')) {
+      // Structured issue forms use template-specific field names, rather
+      // than the conventional issue[body]. Only handle an unambiguous editor.
+      title ||= pickField(scope, [
+        'input#issue-form-title',
+        'input[name="title"]',
+        'input[aria-label="Title" i]',
+        'input[placeholder="Add a title" i]',
+        'input[data-testid="issue-title-input"]',
+      ]);
+      const textareas = Array.from(scope.querySelectorAll('textarea'))
+        .filter((field) => visible(field) && !field.disabled && !field.readOnly);
+      return visible(title) && textareas.length === 1 ? { title, body: textareas[0] } : null;
+    }
     const body = pickField(scope, BODY_SELECTORS);
     return title && body ? { title, body } : null;
   }
@@ -1084,7 +1100,11 @@
       // A complex block footer is not safe to turn into a flex container.
       actions.classList.add('fractured-spellcheck-actions--stacked');
     }
-    if (fields.kind === 'commit') return;
+    if (fields.kind === 'commit') {
+      // Suggestion context is sent only through its explicit sparkle control.
+      if (!fields.suggestion) globalThis.fracturedSpellcheckSubmitConfirmation?.bind(control, fields, button, scope);
+      return;
+    }
 
     // Prevent publishing provisional URLs, including with keyboard submission.
     scope.addEventListener('submit', (event) => {
