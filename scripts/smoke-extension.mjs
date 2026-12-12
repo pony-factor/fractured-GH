@@ -143,7 +143,9 @@ try {
         <button role="menuitemradio" aria-checked="true" type="button">Create a merge commit</button>
         <button role="menuitemradio" aria-checked="false" type="button">Squash and merge</button>
         <button role="menuitemradio" aria-checked="false" type="button" disabled>Rebase and merge</button>
-      </div></div><script>
+      </div></div>
+      <div role="dialog" hidden><button id="squash-confirm">Squash and merge</button></div>
+      <script>
       const trigger = document.getElementById("method-trigger");
       const menu = document.getElementById("method-menu");
       const primary = document.getElementById("merge-action");
@@ -165,12 +167,26 @@ try {
   }));
   await pr.goto("https://github.com/fractured-ci/example/pull/1");
   const primary = pr.locator("#merge-action");
+  const ludicrousIcon = "data-fractured-ludicrous-squash";
+  const ludicrousMode = options.locator("#ludicrous-mode");
   await expect(primary).toHaveText("Squash and merge");
+  await expect(primary).not.toHaveAttribute(ludicrousIcon);
+  await ludicrousMode.check();
+  await expect(primary).toHaveAttribute(ludicrousIcon, "");
+  assert.ok((await primary.evaluate(button => getComputedStyle(button, "::before").content)).includes("⚡"));
+  await expect(primary).toHaveAccessibleName("Squash and merge");
+  await expect(pr.locator("#squash-confirm")).not.toHaveAttribute(ludicrousIcon);
+  await ludicrousMode.uncheck();
+  await expect(primary).not.toHaveAttribute(ludicrousIcon);
+  await ludicrousMode.check();
+  await expect(primary).toHaveAttribute(ludicrousIcon, "");
   await expect(primary).not.toHaveAttribute("data-published", "true");
   // Manual override survives DOM mutations on this page.
   await pr.locator("#method-trigger").click();
+  await expect(pr.getByRole("menuitemradio", { name: "Squash and merge" })).not.toHaveAttribute(ludicrousIcon);
   await pr.getByRole("menuitemradio", { name: "Create a merge commit" }).click();
   await expect(primary).toHaveText("Merge pull request");
+  await expect(primary).not.toHaveAttribute(ludicrousIcon);
   await method.selectOption("rebase");
   // Ensure the unavailable-method attempt actually ran before checking that its menu closes.
   await expect(pr.locator("#method-trigger")).toHaveAttribute("data-open-count", "3");
