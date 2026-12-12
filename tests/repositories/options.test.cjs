@@ -22,6 +22,7 @@ test('each settings checkbox occurs exactly once under the intended tab', () => 
   }
   assert.match(tab('hide-copilot') || '', /id="settings-panel-commits"/);
   assert.match(tab('hide-pull-request-protip') || '', /id="settings-panel-pull-requests"/);
+  assert.match(tab('ludicrous-mode') || '', /id="settings-panel-pull-requests"/);
   assert.match(tab('hide-footer') || '', /id="settings-panel-general"/);
 });
 
