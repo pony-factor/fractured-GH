@@ -373,23 +373,46 @@
     pendingSuggestion = { url: location.href, trigger, context: suggestionContext(trigger) };
   }
 
+  function isDeletePage() {
+    return location.hostname === 'github.com'
+      && /^\/[^/]+\/[^/]+\/delete\/.+/.test(location.pathname);
+  }
+
+  function isCommitAction(control) {
+    const text = controlText(control);
+    return COMMIT_ACTION.test(text)
+      || (isDeletePage() && /^(?:delete file|commit deletion|propose deletion)$/i.test(text));
+  }
+
   function fieldsFor(scope, control) {
-    if (COMMIT_ACTION.test(controlText(control))) {
+    if (isCommitAction(control)) {
       const suggestion = isSuggestionDialog(scope);
+      const deleting = isDeletePage();
       if (location.hostname !== 'github.com'
-        || (!suggestion && !/^\/[^/]+\/[^/]+\/(?:edit|new)\//.test(location.pathname))
-        || !commitDialog(scope)) return null;
-      const title = pickField(scope, ['input[type="text"], input:not([type])']);
-      const body = pickField(scope, ['textarea[placeholder*="extended description" i]', ...(suggestion ? ['textarea'] : [])]);
-      return visible(title) && visible(body) ? { kind: 'commit', title, body, ...(suggestion ? { suggestion: true } : {}) } : null;
+        || (!suggestion && !/^\/[^/]+\/[^/]+\/(?:edit|new|delete)\//.test(location.pathname))
+        || (!commitDialog(scope) && !(deleting && scope === control.closest('form')))) return null;
+      const title = pickField(scope, [
+        'input#commit-message-input', 'input[name="message"]', 'input[aria-label="Commit message" i]',
+        'input[type="text"], input:not([type])',
+      ]);
+      const body = pickField(scope, [
+        'textarea[placeholder*="extended description" i]',
+        ...(deleting ? ['textarea[name="description"]', 'textarea[aria-label*="description" i]', 'textarea#commit-description-textarea'] : []),
+        ...(suggestion ? ['textarea'] : []),
+      ]);
+      return visible(title) && visible(body)
+        ? { kind: 'commit', title, body, ...(suggestion ? { suggestion: true } : {}) }
+        : null;
     }
     return draftFields(scope) || commentFields(scope, control);
   }
 
   function scopeFor(control) {
-    const direct = COMMIT_ACTION.test(controlText(control))
-      ? commitDialog(control)
+    const committing = isCommitAction(control);
+    const direct = committing
+      ? commitDialog(control) || (isDeletePage() ? control.closest('form') : null)
       : control.closest(EDITOR_SCOPE);
+    if (committing && !direct) return null;
     // Form/dialog controls must own their editor. Never fall through to an
     // unrelated composer elsewhere on the issue or PR page.
     if (direct) return fieldsFor(direct, control) ? direct : null;
@@ -422,7 +445,7 @@
     // submission buttons; their text used to match the loose word search.
     return (/^(create|submit|open|update|save)\b/i.test(text)
       || /^(comment|reply|add single comment|start a review)$/i.test(text)
-      || COMMIT_ACTION.test(text))
+      || isCommitAction(control))
       && !/\b(cancel|preview|close)\b/i.test(text);
   }
 
@@ -448,7 +471,9 @@
   function sidebar() {
     injectStyles();
     const host = sidebarFields?.kind === 'commit'
-      ? commitDialog(sidebarFields.body) || document.body
+      ? commitDialog(sidebarFields.body)
+        || (isDeletePage() ? sidebarFields.body.closest('form') : null)
+        || document.body
       : document.body;
     let aside = document.getElementById(SIDEBAR_ID);
     if (aside) {
