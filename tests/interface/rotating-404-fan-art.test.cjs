@@ -86,7 +86,7 @@ test('404 artwork starts loading in a background tab before its image is decoded
     },
     chrome: {
       storage: { onChanged: { addListener() {} }, local: { get: async defaults => defaults } },
-      runtime: { sendMessage: async () => ({ ok: true, artist: 'Example', imageDataUrl: 'data:image/png;base64,AQ==' }) },
+      runtime: { id: 'test-extension', sendMessage: async () => ({ ok: true, artist: 'Example', imageDataUrl: 'data:image/png;base64,AQ==' }) },
     },
   });
 
@@ -95,4 +95,135 @@ test('404 artwork starts loading in a background tab before its image is decoded
   finishDecode();
   await new Promise(setImmediate);
   assert.equal(inserted, panel);
+});
+
+function lifecycleFixture() {
+  const content = fs.readFileSync(require.resolve('../../features/interface/rotating-404-fan-art.js'), 'utf8');
+  const listeners = new Map();
+  const warnings = [];
+  const nodes = new Map();
+  let hidden = false;
+  let observerCallback;
+  let disconnected = false;
+  let storageListener;
+  let interval;
+  let requests = 0;
+  let failure;
+  const original = {
+    isConnected: true,
+    before(node) { nodes.set(node.id, node); },
+    setAttribute() { hidden = true; },
+    removeAttribute() { hidden = false; },
+  };
+  const events = {
+    addEventListener(name, listener) { listeners.set(name, listener); },
+    removeEventListener(name, listener) {
+      assert.equal(listeners.get(name), listener);
+      listeners.delete(name);
+    },
+  };
+  const document = {
+    ...events,
+    visibilityState: 'visible',
+    documentElement: { toggleAttribute() {}, removeAttribute() {} },
+    head: { append(node) { nodes.set(node.id, node); } },
+    getElementById: id => nodes.get(id),
+    querySelector: selector => selector.startsWith('main a') ? null : { closest: () => original },
+    querySelectorAll: () => hidden ? [original] : [],
+    createElement() {
+      return {
+        append() {}, setAttribute() {}, replaceChildren() {}, addEventListener() {},
+        remove() { nodes.delete(this.id); },
+      };
+    },
+  };
+  const runtime = {
+    id: 'test-extension',
+    async sendMessage() {
+      requests++;
+      if (failure) throw failure;
+      return { ok: true, artist: 'Example', id: 1, imageDataUrl: 'data:image/png;base64,AQ==' };
+    },
+  };
+  vm.runInNewContext(content, {
+    document, location: { href: 'https://github.com/missing' }, window: events,
+    MutationObserver: class {
+      constructor(callback) { observerCallback = callback; }
+      observe() {}
+      disconnect() { disconnected = true; }
+    },
+    queueMicrotask,
+    setInterval(callback) { interval = callback; return 1; },
+    clearInterval(id) { assert.equal(id, 1); interval = undefined; },
+    Image: class { async decode() {} },
+    console: { warn(...args) { warnings.push(args); } },
+    chrome: {
+      runtime,
+      storage: {
+        local: { get: async defaults => defaults },
+        onChanged: {
+          addListener(listener) { storageListener = listener; },
+          removeListener(listener) { assert.equal(storageListener, listener); storageListener = undefined; },
+        },
+      },
+    },
+  });
+  return {
+    runtime, nodes, warnings, listeners,
+    get requests() { return requests; },
+    get hidden() { return hidden; },
+    get disconnected() { return disconnected; },
+    get interval() { return interval; },
+    get storageListener() { return storageListener; },
+    mutate: () => observerCallback(),
+    fail(error) { failure = error; },
+  };
+}
+
+test('404 artwork restores GitHub and stops observing when its runtime disappears', async () => {
+  const fixture = lifecycleFixture();
+  await new Promise(setImmediate);
+  assert.equal(fixture.requests, 1);
+  assert.equal(fixture.hidden, true);
+  assert.ok(fixture.interval);
+  const tick = fixture.interval;
+  fixture.runtime.id = undefined;
+  tick();
+  assert.equal(fixture.hidden, false);
+  assert.equal(fixture.nodes.size, 0);
+  assert.equal(fixture.interval, undefined);
+  assert.equal(fixture.disconnected, true);
+  assert.equal(fixture.listeners.size, 0);
+  assert.equal(fixture.storageListener, undefined);
+  fixture.mutate();
+  tick();
+  await new Promise(setImmediate);
+  assert.equal(fixture.requests, 1);
+  assert.equal(fixture.warnings.length, 0);
+});
+
+test('404 artwork handles a context invalidation thrown by sendMessage without warning', async () => {
+  const fixture = lifecycleFixture();
+  await new Promise(setImmediate);
+  fixture.fail(new Error('Extension context invalidated.'));
+  fixture.interval();
+  await new Promise(setImmediate);
+  assert.equal(fixture.requests, 2);
+  assert.equal(fixture.hidden, false);
+  assert.equal(fixture.disconnected, true);
+  assert.equal(fixture.interval, undefined);
+  assert.equal(fixture.warnings.length, 0);
+});
+
+test('404 artwork still reports ordinary retrieval failures without stopping', async () => {
+  const fixture = lifecycleFixture();
+  await new Promise(setImmediate);
+  fixture.fail(new Error('Artwork unavailable'));
+  fixture.interval();
+  await new Promise(setImmediate);
+  assert.equal(fixture.requests, 2);
+  assert.equal(fixture.hidden, true);
+  assert.equal(fixture.disconnected, false);
+  assert.ok(fixture.interval);
+  assert.equal(fixture.warnings.length, 1);
 });

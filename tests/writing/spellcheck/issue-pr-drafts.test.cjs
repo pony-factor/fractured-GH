@@ -12,6 +12,7 @@ function setup({
   pathname, search = '', submit = 'Comment', bodySelector = 'textarea[name="comment[body]"]',
   draft = false, secondSubmit = null, publishedControls = false, toolbarLayout = 'block',
   otherFooterContent = false, hostname = 'github.com', commit = false,
+  issueForm = false, multipleTextareas = false,
 }) {
   const events = {};
   const enhancers = [];
@@ -62,6 +63,8 @@ function setup({
       if (commit && selector === 'textarea[placeholder*="extended description" i]') return [body];
       if (draft && selector === 'input[name="issue[title]"]') return [title];
       if (draft && selector === 'textarea[name="issue[body]"]') return [body];
+      if (issueForm && selector === 'input#issue-form-title') return [title];
+      if (issueForm && selector === 'textarea') return multipleTextareas ? [body, new Element()] : [body];
       if (!draft && selector === bodySelector) return [body];
       if (!draft && selector === 'textarea') return [body];
       return [];
@@ -197,6 +200,31 @@ test('preserves spellcheck on issue title and description drafts', () => {
   });
   assert.equal(app.enhancers.length, 1);
   assert.equal(app.enhancers[0].title, 'Spellcheck title and body; generate a title if blank');
+});
+
+test('supports a structured issue form with one template-specific textarea', () => {
+  const app = setup({
+    pathname: '/brave/brave-browser/issues/new',
+    search: '?template=05_feature_request.yml',
+    submit: 'Create',
+    issueForm: true,
+    bodySelector: 'textarea[id="issue-form-description"]',
+  });
+  assert.equal(app.enhancers.length, 1);
+  assert.equal(app.enhancers[0].title, 'Spellcheck title and body; generate a title if blank');
+  app.events['turbo:load']();
+  assert.equal(app.enhancers.length, 1);
+});
+
+test('does not guess which textarea to proofread in a multi-field issue form', () => {
+  const app = setup({
+    pathname: '/brave/brave-browser/issues/new',
+    search: '?template=bug.yaml',
+    submit: 'Create',
+    issueForm: true,
+    multipleTextareas: true,
+  });
+  assert.equal(app.enhancers.length, 0);
 });
 
 test('adds spellcheck to an existing issue comment', () => {

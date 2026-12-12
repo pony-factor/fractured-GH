@@ -21,7 +21,7 @@ const context = vm.createContext({
     local: { get: async defaults => defaults },
   } },
 });
-vm.runInContext(source.replace(/\}\)\(\);\s*$/, "globalThis.helpers = { squashTitle, squashBody, mergeFields, prTitle, apply }; \n})();"), context);
+vm.runInContext(source.replace(/\}\)\(\);\s*$/, "globalThis.helpers = { squashTitle, squashBody, mergeFields, prTitle, apply, applyAutomatically, configure }; \n})();"), context);
 const { squashTitle, squashBody, mergeFields, apply } = context.helpers;
 
 test("preserves the exact PR title and appends its number once", () => {
@@ -233,4 +233,27 @@ test("the formatter uses one named actions wrapper and preserves the native grid
   assert.match(source, /actions\.style\.display = "inline-grid"/);
   assert.match(source, /button\.closest\("\[" \+ ACTIONS \+ "\]"\)/);
   assert.match(source, /actions\.replaceWith\(\.\.\.actions\.childNodes\)/);
+});
+
+
+test("Ludicrous Mode applies the wand once per squash draft without publishing", () => {
+  const title = { value: "Old title", dispatchEvent() {} };
+  const body = { value: "* 🐛 Fix layout", dispatchEvent() {} };
+  context.location = { pathname: "/pony-factor/fractured-GH/pull/42" };
+  context.document.querySelectorAll = () => [{ textContent: "🐛 Fix layout", closest() { return null; } }];
+  const scope = {
+    querySelector(selector) { return selector === "#merge_title_field" ? title : body; },
+    querySelectorAll(selector) { return selector.includes("button") ? [{ textContent: "Confirm squash and merge" }] : [title, body]; },
+  };
+  const status = {};
+  context.helpers.applyAutomatically(scope, { title, body }, status);
+  assert.equal(title.value, "Old title");
+  context.queueMicrotask = () => {};
+  context.helpers.configure({ ludicrousMode: true });
+  context.helpers.applyAutomatically(scope, { title, body }, status);
+  assert.equal(title.value, "🐛 Fix layout (#42)");
+  assert.equal(body.value, "- 🐛 Fix layout");
+  body.value = "My reviewed description";
+  context.helpers.applyAutomatically(scope, { title, body }, status);
+  assert.equal(body.value, "My reviewed description");
 });
