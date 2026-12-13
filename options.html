@@ -736,16 +736,18 @@
         <details class="settings-foldout" open>
           <summary><span>Default merge method</span></summary>
           <div class="foldout-body">
-            <label class="preference" for="default-merge-method"><span>
-              <strong>Default merge method</strong>
-              <small>Preselect the preferred GitHub merge method when available. You can still change it before confirming.</small>
-            </span></label>
-            <select id="default-merge-method">
-              <option value="github">GitHub default</option>
-              <option value="squash">Squash and merge</option>
-              <option value="merge">Create a merge commit</option>
-              <option value="rebase">Rebase and merge</option>
-            </select>
+            <div class="select-preference">
+              <label class="preference" for="default-merge-method"><span>
+                <strong>Default merge method</strong>
+                <small>Preselect the preferred GitHub merge method when available. You can still change it before confirming.</small>
+              </span></label>
+              <select id="default-merge-method">
+                <option value="github">GitHub default</option>
+                <option value="squash">Squash and merge</option>
+                <option value="merge">Create a merge commit</option>
+                <option value="rebase">Rebase and merge</option>
+              </select>
+            </div>
           </div>
         </details>
 
@@ -764,15 +766,17 @@
               <strong>Exclude sync commits from summaries</strong>
               <small>Hide routine Sync brach/branch to main summaries without removing listed co-authors.</small>
             </span></label>
-            <label class="preference" for="web-squash-separator"><span>
-              <strong>Co-author divider</strong>
-              <small>Choose the separator between commit summaries and co-author trailers.</small>
-            </span></label>
-            <select id="web-squash-separator">
-              <option value="underscores">Underscores (__________)</option>
-              <option value="hyphens">Hyphens (---------)</option>
-              <option value="none">None</option>
-            </select>
+            <div class="select-preference">
+              <label class="preference" for="web-squash-separator"><span>
+                <strong>Co-author divider</strong>
+                <small>Choose the separator between commit summaries and co-author trailers.</small>
+              </span></label>
+              <select id="web-squash-separator">
+                <option value="underscores">Underscores (__________)</option>
+                <option value="hyphens">Hyphens (---------)</option>
+                <option value="none">None</option>
+              </select>
+            </div>
           </div>
         </details>
 
