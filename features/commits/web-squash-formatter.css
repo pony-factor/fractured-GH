@@ -1,0 +1,4 @@
+button[data-fractured-ludicrous-squash]::before {
+  content: "⚡" / "";
+  margin-inline-end: 0.35em;
+}
