@@ -4,6 +4,7 @@
   const TRIGGER = 'button[aria-label], button[title], summary[aria-label], summary[title]';
   const OPTION = '[role="menuitemradio"], [role="radio"], [role="option"], label';
   const MENU = '[role="menu"], [role="listbox"], [role="radiogroup"], details';
+  const MERGE_GROUP = '[data-component="ButtonGroup"], .BtnGroup, [role="group"]';
   const labels = {
     merge: /^create a merge commit(?:\s|$)/i,
     squash: /^squash and merge(?:\s|$)/i,
@@ -60,15 +61,14 @@
     return menus.length === 1 ? menus[0] : null;
   }
 
-  function currentMethod(trigger) {
-    const direct = trigger.closest('[role="group"], .BtnGroup') || trigger.parentElement;
-    const actions = [...(direct?.querySelectorAll("button") || [])].filter(button =>
-      button !== trigger && visible(button));
-    for (const action of actions) {
-      const label = action.textContent.trim().replace(/\s+/g, " ");
-      if (/^merge pull request$/i.test(label)) return "merge";
-      if (/^squash and merge$/i.test(label)) return "squash";
-      if (/^rebase and merge$/i.test(label)) return "rebase";
+  function currentAction(trigger) {
+    const group = trigger.closest(MERGE_GROUP) || trigger.parentElement;
+    for (const button of group?.querySelectorAll("button") || []) {
+      if (button === trigger || !visible(button)) continue;
+      const label = button.textContent.trim().replace(/\s+/g, " ");
+      if (/^merge pull request$/i.test(label)) return { button, method: "merge" };
+      if (/^squash and merge$/i.test(label)) return { button, method: "squash" };
+      if (/^rebase and merge$/i.test(label)) return { button, method: "rebase" };
     }
     return null;
   }
@@ -76,6 +76,10 @@
   function finish() {
     if (pending) clearTimeout(pending.timer);
     pending = null;
+  }
+
+  function dismissMenu(trigger) {
+    if (trigger.isConnected && menuFor(trigger)) trigger.click();
   }
 
   function scan() {
@@ -102,7 +106,8 @@
           || option.getAttribute("aria-selected") === "true"
           || option.querySelector('input[type="radio"]:checked');
         finish();
-        if (!selected) option.click();
+        if (selected) dismissMenu(trigger);
+        else option.click();
       }
       return;
     }
@@ -110,20 +115,20 @@
     const trigger = [...document.querySelectorAll(TRIGGER)].find(element =>
       isTrigger(element) && available(element));
     if (!trigger) return;
+    const action = currentAction(trigger);
+    // Leave the chooser alone while GitHub blocks merging, and retry when the action becomes enabled.
+    if (action && !available(action.button)) return;
     attempted = true;
-    if (currentMethod(trigger) === preference) return;
+    if (action?.method === preference || menuFor(trigger)) return;
     // Only activate the explicit method chooser, never the actual merge action.
-    const wasOpen = Boolean(menuFor(trigger));
     pending = {
       trigger, method: preference,
       timer: setTimeout(() => {
-        const opened = !wasOpen && trigger.isConnected && menuFor(trigger);
         finish();
-        if (opened && (trigger.getAttribute("aria-expanded") === "true"
-          || trigger.closest("details")?.open)) trigger.click();
+        dismissMenu(trigger);
       }, 1200),
     };
-    if (!wasOpen) trigger.click();
+    trigger.click();
     schedule();
   }
 

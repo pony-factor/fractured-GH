@@ -2,6 +2,7 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
+const vm = require("node:vm");
 const { methodFor, isTrigger, choiceFor } = require("../../features/commits/default-merge-method.js");
 
 test("recognizes native merge menu labels including descriptions", () => {
@@ -41,4 +42,65 @@ test("merge preference is independent of the squash formatter and persisted", ()
   assert.match(read("options.js"), /defaultMergeMethodInput.addEventListener\('change'/);
   assert.match(read("options.html"), /id="default-merge-method"/);
   assert.ok(JSON.parse(read("manifest.json")).content_scripts[0].js.includes("features/commits/default-merge-method.js"));
+});
+
+async function mountChooser({ disabled = false, grouped = true, selected = false, open = false } = {}) {
+  const element = (attributes = {}) => ({
+    isConnected: true,
+    getClientRects: () => [1],
+    getAttribute: name => attributes[name] ?? null,
+    closest: () => null,
+    querySelector: () => null,
+  });
+  const primary = { ...element(), textContent: "Squash and merge", disabled };
+  const option = { ...element({ "aria-checked": String(selected) }), textContent: "Rebase and merge" };
+  const menu = { ...element(), querySelectorAll: () => [option] };
+  let optionClicks = 0;
+  let triggerClicks = 0;
+  const trigger = { ...element({ "aria-label": "Select merge method", "aria-controls": "merge-menu" }) };
+  const group = { querySelectorAll: () => [primary, trigger] };
+  trigger.closest = selector => grouped && selector.includes('data-component="ButtonGroup"') ? group : null;
+  trigger.click = () => { triggerClicks++; open = !open; };
+  option.click = () => { optionClicks++; open = false; };
+  let rescan;
+  const source = fs.readFileSync(path.join(__dirname, "../../features/commits/default-merge-method.js"), "utf8");
+  vm.runInNewContext(source, {
+    location: { pathname: "/owner/repo/pull/73" },
+    document: {
+      readyState: "complete",
+      getElementById: () => open ? menu : null,
+      querySelectorAll: selector => selector.startsWith("button") ? [trigger] : [],
+      addEventListener() {},
+    },
+    window: { addEventListener() {} },
+    MutationObserver: class { constructor(callback) { rescan = callback; } observe() {} },
+    chrome: { storage: {
+      onChanged: { addListener() {} },
+      local: { get: async () => ({ defaultMergeMethod: "rebase" }) },
+    } },
+    queueMicrotask, setTimeout, clearTimeout,
+  });
+  const settle = () => new Promise(resolve => setImmediate(resolve));
+  await settle();
+  return {
+    get state() { return { open, triggerClicks, optionClicks }; },
+    async enableMerge() { primary.disabled = false; rescan(); await settle(); },
+  };
+}
+
+test("blocked merge action keeps the chooser closed and applies the preference once enabled", async () => {
+  const page = await mountChooser({ disabled: true });
+  assert.deepEqual(page.state, { open: false, triggerClicks: 0, optionClicks: 0 });
+  await page.enableMerge();
+  assert.deepEqual(page.state, { open: false, triggerClicks: 1, optionClicks: 1 });
+});
+
+test("an automatically opened chooser closes even if the preferred method was already selected", async () => {
+  const page = await mountChooser({ grouped: false, selected: true });
+  assert.deepEqual(page.state, { open: false, triggerClicks: 2, optionClicks: 0 });
+});
+
+test("an already open chooser stays under the user's control", async () => {
+  const page = await mountChooser({ open: true });
+  assert.deepEqual(page.state, { open: true, triggerClicks: 0, optionClicks: 0 });
 });
