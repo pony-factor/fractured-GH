@@ -29,6 +29,7 @@
         "features/pony-headings.css",
         "features/promote-display-names.css",
         "features/comment-highlights.css",
+        "features/commits/web-squash-formatter.css",
         "features/interface/rotating-404-fan-art.css"
       ],
       "js": [
@@ -122,14 +123,6 @@
       ],
       "matches": [
         "https://github.com/*"
-      ]
-    },
-    {
-      "resources": [
-        "icons/spellcheck-only.jpg"
-      ],
-      "matches": [
-        "https://chatgpt.com/*"
       ]
     }
   ],

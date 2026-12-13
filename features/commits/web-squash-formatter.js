@@ -3,6 +3,8 @@
   const MARK = "data-fractured-squash-format-button";
   const ACTIONS = "data-fractured-squash-format-actions";
   const CHECK = "data-fractured-squash-format-check";
+  const LUDICROUS = "data-fractured-ludicrous-squash";
+  const NON_PRIMARY = 'dialog, details-dialog, [role="dialog"], [aria-modal="true"], [role="menu"], [role="menuitemradio"], [role="menuitem"], [role="radiogroup"], [role="radio"], [role="listbox"], [role="option"]';
   const TRAILER = /^Co-authored-by:\s*(.+?)\s*<([^<>\s]+@[^<>\s]+)>\s*$/i;
   const SYNC = /^(?:🔄\s*)?Sync (?:brach|branch) to main(?:\s*\(#\d+\))?$/i;
   const EMOJI = /^(?:\p{Extended_Pictographic}|\p{Regional_Indicator}{2})/u;
@@ -168,8 +170,23 @@
     if (apply(scope, status, check)) automaticallyFormatted.add(fields.body);
   }
 
+  function updateLudicrousIcon(confirmations) {
+    const enabled = settings.ludicrousMode && Boolean(prInfo());
+    for (const button of document.querySelectorAll(enabled ? "button" : "[" + LUDICROUS + "]")) {
+      const show = enabled && !confirmations?.has(button)
+        && /^squash and merge$/i.test(button.textContent.trim().replace(/\s+/g, " "))
+        && !button.closest(NON_PRIMARY);
+      button.toggleAttribute(LUDICROUS, show);
+    }
+  }
+
   function scan() {
-    if ((!settings.webSquashFormattingEnabled && !settings.ludicrousMode) || !prInfo()) return;
+    if (!prInfo()) {
+      updateLudicrousIcon();
+      return;
+    }
+    if (!settings.webSquashFormattingEnabled && !settings.ludicrousMode) return;
+    const confirmations = new Set();
     const scopes = new Set(document.querySelectorAll("#merge_pull_request_form, form, [role=\"dialog\"]"));
     // React merge panels may have no form or dialog ancestor. Find the nearest
     // shared container with both fields and the explicit squash action.
@@ -182,6 +199,7 @@
       const fields = mergeFields(scope);
       const confirm = squashAction(scope);
       if (!fields || !confirm) continue;
+      confirmations.add(confirm);
       const existing = scope.querySelector("[" + MARK + "]");
       if (existing) {
         const status = existing.nextElementSibling;
@@ -222,6 +240,7 @@
       actions.append(button, status, confirm);
       applyAutomatically(scope, fields, status, check);
     }
+    if (settings.ludicrousMode) updateLudicrousIcon(confirmations);
   }
 
   function schedule() {
@@ -234,6 +253,7 @@
   function configure(next) {
     settings = { ...settings, ...next };
     observer.disconnect();
+    if (!settings.ludicrousMode) updateLudicrousIcon();
     if (!settings.webSquashFormattingEnabled && !settings.ludicrousMode) {
       document.querySelectorAll("[" + MARK + "]").forEach(button => {
         const actions = button.closest("[" + ACTIONS + "]");
@@ -245,7 +265,7 @@
       });
       return;
     }
-    observer.observe(document, { childList: true, subtree: true });
+    observer.observe(document, { childList: true, subtree: true, characterData: settings.ludicrousMode });
     schedule();
   }
 

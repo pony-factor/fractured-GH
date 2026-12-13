@@ -17,7 +17,6 @@ function harness({ getError, setError, invalidateOnSet = false, composerFixture 
   const chrome = {
     runtime: {
       get id() { return runtimeId; },
-      getURL: (path) => `chrome-extension://active-extension/${path}`,
       async sendMessage(message) { messages.push(message); },
     },
     storage: {
@@ -96,6 +95,7 @@ for (const acceptMentionPaste of [false, true]) {
         dispatchEvent(event) {
           assert.equal(event.type, 'paste');
           assert.match(event.clipboardData.getData('text/html'), /app-mention-path="app:\/\/plugin_43d792ea86848191ab2ffc62c8fcd3c7"/);
+          assert.doesNotMatch(event.clipboardData.getData('text/html'), /app-mention-icon=/);
           assert.equal(event.clipboardData.getData('text/plain'), 'Spellcheck Only ');
           calls.push('paste');
           if (acceptMentionPaste) current = replacement;
