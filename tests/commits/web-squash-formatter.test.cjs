@@ -21,7 +21,7 @@ const context = vm.createContext({
     local: { get: async defaults => defaults },
   } },
 });
-vm.runInContext(source.replace(/\}\)\(\);\s*$/, "globalThis.helpers = { squashTitle, squashBody, mergeFields, prTitle, apply, applyAutomatically, configure }; \n})();"), context);
+vm.runInContext(source.replace(/\}\)\(\);\s*$/, "globalThis.helpers = { squashTitle, squashBody, mergeFields, prTitle, apply, applyAutomatically, configure, captureSquashClick, confirmAutomatically }; \n})();"), context);
 const { squashTitle, squashBody, mergeFields, apply } = context.helpers;
 
 test("preserves the exact PR title and appends its number once", () => {
@@ -204,7 +204,9 @@ test("merge-specific preferences are wired and disabled until opted in", () => {
     assert.match(content, /isManagedSquash\(field\)/);
   }
   assert.match(source, /button\.type = "button"/);
-  assert.doesNotMatch(source, /click\(\)|requestSubmit\(\)/);
+  assert.match(background, /ludicrousMode: false/);
+  assert.doesNotMatch(source, /requestSubmit\s*\(/);
+  assert.deepEqual(source.match(/\b\w+\.click\(\)/g), ["confirm.click()"]);
 });
 
 
@@ -248,7 +250,7 @@ test("the formatter uses one named actions wrapper and preserves the native grid
 });
 
 
-test("Ludicrous Mode applies the wand once per squash draft without publishing", () => {
+test("Ludicrous Mode applies the wand once per squash draft without a merge intent", () => {
   const title = { value: "Old title", dispatchEvent() {} };
   const body = { value: "* 🐛 Fix layout", dispatchEvent() {} };
   context.location = { pathname: "/pony-factor/fractured-GH/pull/42" };
@@ -273,3 +275,95 @@ test("Ludicrous Mode applies the wand once per squash draft without publishing",
   assert.equal(body.value, "My reviewed description");
   assert.equal(check.hidden, false);
 });
+
+function confirmationFixture() {
+  const { configure, captureSquashClick, confirmAutomatically, applyAutomatically } = context.helpers;
+  context.document.querySelectorAll = () => [];
+  context.queueMicrotask = () => {};
+  configure({ ludicrousMode: false });
+  configure({ ludicrousMode: true });
+  let now = 1000;
+  context.Date = { now: () => now };
+  context.location = { pathname: "/pony-factor/fractured-GH/pull/42" };
+  context.getComputedStyle = () => ({ visibility: "visible" });
+  const element = properties => ({
+    isConnected: true, getClientRects() { return [1]; }, closest() { return null; },
+    matches() { return false; }, dispatchEvent() {}, ...properties,
+  });
+  const initial = element({ textContent: "Squash and merge", closest(selector) {
+    return selector === 'button, input[type="submit"]' ? this : null;
+  } });
+  let clicks = 0;
+  const confirm = element({ textContent: "Confirm squash and merge", click() { clicks++; } });
+  const title = element({ value: "Old title" });
+  const body = element({ value: "* 🐛 Fix layout" });
+  const fields = { title, body };
+  const existing = [initial];
+  context.document.querySelectorAll = selector => selector.includes("button")
+    ? existing : [{ textContent: "🐛 Fix layout", closest() { return null; } }];
+  const scope = {
+    querySelector(selector) { return selector === "#merge_title_field" ? title : body; },
+    querySelectorAll(selector) { return selector.includes("button") ? [confirm] : [title, body]; },
+  };
+  return {
+    initial, confirm, fields, existing, configure,
+    authorize(overrides = {}) {
+      captureSquashClick({ isTrusted: true, defaultPrevented: false, target: initial, ...overrides });
+    },
+    format() { applyAutomatically(scope, fields, {}, { hidden: true }); },
+    submit() { confirmAutomatically(confirm, fields); },
+    clicks: () => clicks,
+    expire() { now += 5000; },
+  };
+}
+
+test("Ludicrous confirmation requires a trusted initial click and formatting, and is consumed once", () => {
+  const fixture = confirmationFixture();
+  fixture.submit();
+  fixture.authorize();
+  fixture.submit();
+  assert.equal(fixture.clicks(), 0);
+  fixture.format();
+  assert.equal(fixture.fields.title.value, "🐛 Fix layout (#42)");
+  assert.equal(fixture.fields.body.value, "- 🐛 Fix layout");
+  fixture.submit();
+  fixture.submit();
+  assert.equal(fixture.clicks(), 1);
+});
+
+for (const [name, prepare, authorize, after] of [
+  ["without an initial click", () => {}, false],
+  ["after an untrusted click", () => {}, { isTrusted: false }],
+  ["after a prevented click", () => {}, { defaultPrevented: true }],
+  ["when Ludicrous Mode is off", f => f.configure({ ludicrousMode: false }), true],
+  ["for an already visible confirmation", f => f.existing.push(f.confirm), true],
+  ["for a merge-method menu selection", f => {
+    f.initial.closest = selector => selector.includes('[role="menu"]') ? {} : f.initial;
+  }, true],
+  ["for a disabled confirmation", f => { f.confirm.matches = () => true; }, true],
+  ["for a hidden confirmation", f => { f.confirm.getClientRects = () => []; }, true],
+  ["for hidden merge fields", f => { f.fields.body.getClientRects = () => []; }, true],
+  ["for a ruleset-bypass confirmation", f => {
+    f.confirm.textContent = "Confirm bypass rules and merge (squash)";
+  }, true],
+  ["after navigating to another PR", () => {}, true, () => {
+    context.location.pathname = "/pony-factor/fractured-GH/pull/43";
+  }],
+  ["after the intent expires", () => {}, true, f => f.expire()],
+  ["after disabling Ludicrous Mode", () => {}, true, f => f.configure({ ludicrousMode: false })],
+  ["after another trusted click", () => {}, true, f => f.authorize({ target: { closest: () => null } })],
+]) {
+  test("does not submit a squash merge " + name, () => {
+    const fixture = confirmationFixture();
+    prepare(fixture);
+    if (authorize) fixture.authorize(authorize === true ? {} : authorize);
+    fixture.format();
+    if (after) {
+      // Disabling the formatter may inspect its injected controls.
+      if (name === "after disabling Ludicrous Mode") context.document.querySelectorAll = () => [];
+      after(fixture);
+    }
+    fixture.submit();
+    assert.equal(fixture.clicks(), 0);
+  });
+}
