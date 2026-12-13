@@ -299,8 +299,9 @@ function confirmationFixture() {
   const body = element({ value: "* 🐛 Fix layout" });
   const fields = { title, body };
   const existing = [initial];
-  context.document.querySelectorAll = selector => selector.includes("button")
-    ? existing : [{ textContent: "🐛 Fix layout", closest() { return null; } }];
+  context.document.querySelectorAll = selector => selector === 'button, input[type="submit"]'
+    ? existing : selector.startsWith("[data-fractured-") ? []
+      : [{ textContent: "🐛 Fix layout", closest() { return null; } }];
   const scope = {
     querySelector(selector) { return selector === "#merge_title_field" ? title : body; },
     querySelectorAll(selector) { return selector.includes("button") ? [confirm] : [title, body]; },
