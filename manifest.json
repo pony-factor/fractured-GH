@@ -124,14 +124,6 @@
       "matches": [
         "https://github.com/*"
       ]
-    },
-    {
-      "resources": [
-        "icons/spellcheck-only.jpg"
-      ],
-      "matches": [
-        "https://chatgpt.com/*"
-      ]
     }
   ],
   "icons": {
