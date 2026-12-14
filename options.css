@@ -174,6 +174,39 @@ button.settings-category-tab[aria-selected="true"] {
   line-height: 1.45;
 }
 
+.select-preference {
+  align-items: center;
+  display: grid;
+  gap: 16px;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 15rem);
+}
+
+.preference + .select-preference {
+  margin-top: 12px;
+}
+
+.select-preference select {
+  background-color: light-dark(#f6f8fa, #21262d);
+  border: 1px solid light-dark(#d0d7de, #3d444d);
+  border-radius: 6px;
+  color: inherit;
+  cursor: pointer;
+  font: 600 13px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  min-height: 34px;
+  min-width: 0;
+  padding: 6px 10px;
+  width: 100%;
+}
+
+.select-preference select:hover {
+  background-color: light-dark(#eef1f4, #30363d);
+}
+
+.select-preference select:focus-visible {
+  outline: 2px solid #2da44e;
+  outline-offset: 2px;
+}
+
 .notification-dot-setting {
   align-items: center;
   display: flex;
@@ -330,6 +363,16 @@ button.secondary:hover {
 }
 
 @media (max-width: 560px) {
+  .select-preference {
+    gap: 8px;
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .select-preference select {
+    justify-self: end;
+    max-width: 15rem;
+  }
+
   .settings-category-tabs {
     grid-template-columns: repeat(5, minmax(112px, 1fr));
     overflow-x: auto;
