@@ -31,7 +31,7 @@
     const style = document.createElement('style');
     style.id = STYLE_ID;
     style.textContent = [
-      '#fractured-pr-sidebar-toggle-holder { display:flex; justify-content:flex-end; margin:0 0 8px; }',
+      '#fractured-pr-sidebar-toggle-holder { display:flex; flex-direction:column; align-items:flex-end; gap:4px; margin:0 0 8px; }',
       `${INLINE_ROW} { display:grid !important; grid-template-columns:minmax(0,1fr) auto; column-gap:8px !important; }`,
       `${INLINE_ROW} > * { grid-column:1 / -1; }`,
       `${CHECKS_CARD}:has(+ #${HOLDER_ID}) { grid-column:1; min-width:0; }`,

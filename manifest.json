@@ -111,6 +111,7 @@
       ],
       "js": [
         "features/writing/spellcheck/link-protection.js",
+        "features/pull-requests/fix-ci.js",
         "features/writing/spellcheck/chatgpt-bridge.js"
       ],
       "run_at": "document_idle"
