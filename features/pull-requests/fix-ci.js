@@ -11,20 +11,31 @@
     if (location.pathname !== '/' || !prPath || prPath.match(PR_PATH)?.[0] !== prPath) return;
     const prompt = 'fix ci https://github.com' + prPath;
     const deadline = Date.now() + 30_000;
+    let prepared = false;
 
-    function fillComposer() {
+    function clearHandoff() {
+      const url = new URL(location.href);
+      url.hash = '';
+      history.replaceState(history.state, '', url);
+    }
+
+    function submitPrompt() {
       if (location.pathname !== '/' || Date.now() >= deadline) return;
       const composer = document.querySelector(
         '#prompt-textarea[contenteditable="true"], textarea#prompt-textarea, '
         + '[data-composer-markdown][contenteditable="true"]',
       );
       if (!composer?.getClientRects().length) {
-        window.setTimeout(fillComposer, 100);
+        window.setTimeout(submitPrompt, 100);
         return;
       }
 
       const draft = composer.value ?? composer.textContent;
-      if (!draft?.startsWith(prompt)) {
+      if (!prepared && draft?.trim() !== prompt) {
+        if (draft?.trim()) {
+          clearHandoff();
+          return;
+        }
         composer.focus({ preventScroll: true });
         if (composer.isContentEditable) {
           const range = document.createRange();
@@ -36,19 +47,32 @@
         } else {
           composer.setSelectionRange(0, 0);
         }
-        document.execCommand('insertText', false, draft?.trim() ? prompt + '\n\n' : prompt);
+        document.execCommand('insertText', false, prompt);
       }
 
-      if ((composer.value ?? composer.textContent)?.startsWith(prompt)) {
-        const url = new URL(location.href);
-        url.hash = '';
-        history.replaceState(history.state, '', url);
-      } else {
-        window.setTimeout(fillComposer, 100);
+      if ((composer.value ?? composer.textContent)?.trim() !== prompt) {
+        if (prepared) clearHandoff();
+        else window.setTimeout(submitPrompt, 100);
+        return;
       }
+      prepared = true;
+
+      const send = [...document.querySelectorAll(
+        'button[data-testid="send-button"], button[data-testid="composer-submit-button"], '
+        + 'button[aria-label="Send" i], button[aria-label="Send message" i], '
+        + 'button[aria-label="Send prompt" i]',
+      )].find(button => button.getClientRects().length && !button.disabled
+        && !/^(?:Stop|Voice)/i.test(button.getAttribute('aria-label') || '')
+        && button.getAttribute('aria-disabled') !== 'true');
+      if (!send) {
+        window.setTimeout(submitPrompt, 100);
+        return;
+      }
+      clearHandoff();
+      send.click();
     }
 
-    fillComposer();
+    submitPrompt();
   }
 
   if (location.hostname === 'chatgpt.com') {
@@ -79,7 +103,7 @@
     if (!existing) {
       link.id = ID;
       link.className = 'btn btn-sm';
-      link.textContent = '🔧';
+      link.textContent = '🔮';
       link.title = 'Open ChatGPT to fix this pull request’s CI';
       link.setAttribute('aria-label', 'Fix CI in ChatGPT');
       link.target = '_blank';

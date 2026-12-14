@@ -76,7 +76,7 @@ test('opens ChatGPT in a separate tab with the canonical PR URL', () => {
       '/pony-factor/fractured-GH/pull/42');
     assert.equal(app.link.target, '_blank');
     assert.equal(app.link.rel, 'noopener noreferrer');
-    assert.equal(app.link.textContent, '🔧');
+    assert.equal(app.link.textContent, '🔮');
     assert.equal(app.link['aria-label'], 'Fix CI in ChatGPT');
   }
 });
@@ -115,11 +115,13 @@ test('moves above the hamburger when the sidebar control arrives', () => {
   assert.notEqual(app.sidebarFirst, original);
 });
 
-test('fills the ChatGPT composer after it mounts and clears the handoff', () => {
+function setupChat() {
   const location = new URL('https://chatgpt.com/#fractured-fix-ci=%2FPDF-magic%2Fopener%2Fpull%2F819');
   const tasks = [];
   const historyState = {};
   let composer;
+  let sends = 0;
+  let sendEnabled = false;
   vm.runInNewContext(source, {
     location, URL, URLSearchParams,
     window: { setTimeout(callback) { tasks.push(callback); } },
@@ -132,20 +134,55 @@ test('fills the ChatGPT composer after it mounts and clears the handoff', () => 
     },
     document: {
       querySelector() { return composer; },
+      querySelectorAll() {
+        return [{
+          disabled: !sendEnabled,
+          getClientRects() { return [{}]; },
+          getAttribute() { return null; },
+          click() { sends++; },
+        }];
+      },
       execCommand(command, _unused, text) {
         assert.equal(command, 'insertText');
         composer.value = text + composer.value;
       },
     },
   });
-  composer = {
-    value: 'Existing draft',
-    getClientRects() { return [{}]; },
-    focus() {},
-    setSelectionRange(start, end) { assert.deepEqual([start, end], [0, 0]); },
+  return {
+    location, tasks,
+    get sends() { return sends; },
+    mount(value) {
+      composer = {
+        value,
+        getClientRects() { return [{}]; },
+        focus() {},
+        setSelectionRange(start, end) { assert.deepEqual([start, end], [0, 0]); },
+      };
+      return composer;
+    },
+    enableSend() { sendEnabled = true; },
   };
-  tasks.shift()();
-  assert.equal(composer.value, 'fix ci https://github.com/PDF-magic/opener/pull/819\n\nExisting draft');
-  assert.equal(location.hash, '');
-  assert.equal(tasks.length, 0);
+}
+
+test('submits the PR prompt once the ChatGPT composer can send', () => {
+  const app = setupChat();
+  const composer = app.mount('');
+  app.tasks.shift()();
+  assert.equal(composer.value, 'fix ci https://github.com/PDF-magic/opener/pull/819');
+  assert.equal(app.sends, 0);
+  app.enableSend();
+  app.tasks.shift()();
+  assert.equal(app.sends, 1);
+  assert.equal(app.location.hash, '');
+  assert.equal(app.tasks.length, 0);
+});
+
+test('preserves and does not submit a pre-existing draft', () => {
+  const app = setupChat();
+  const composer = app.mount('Existing draft');
+  app.enableSend();
+  app.tasks.shift()();
+  assert.equal(composer.value, 'Existing draft');
+  assert.equal(app.sends, 0);
+  assert.equal(app.tasks.length, 0);
 });
