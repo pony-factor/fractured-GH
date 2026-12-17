@@ -26,6 +26,7 @@
         "https://github.com/*"
       ],
       "css": [
+        "features/notifications/filter-transition.css",
         "features/pony-headings.css",
         "features/promote-display-names.css",
         "features/comment-highlights.css",
@@ -64,6 +65,7 @@
         "features/repositories/automatic-fork-setup.js",
         "features/repositories/hide-unused-tabs.js",
         "features/repositories/hide-social-actions.js",
+        "features/notifications/filter-transition.js",
         "features/notifications/organization.js",
         "features/notifications/main-inbox.js",
         "features/notifications/mute-accounts-inbox.js",

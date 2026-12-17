@@ -403,10 +403,13 @@
   });
 
   function onNavigation() {
-    scheduleRefresh();
+    if (document.documentElement?.hasAttribute?.('data-turbo-preview')) return;
+    window.clearTimeout(refreshTimer);
+    updateInbox();
     void refreshUnreadIndicator();
   }
 
+  document.addEventListener('turbo:render', onNavigation);
   document.addEventListener('turbo:load', onNavigation);
   document.addEventListener('pjax:end', onNavigation);
   document.addEventListener('visibilitychange', refreshUnreadIndicator);
