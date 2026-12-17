@@ -8,6 +8,7 @@ const webSquashOmitEmojiBulletsInput = document.getElementById('web-squash-omit-
 const webSquashFilterSyncInput = document.getElementById('web-squash-filter-sync');
 const webSquashSeparatorInput = document.getElementById('web-squash-separator');
 const wrapDiffLinesInput = document.getElementById('wrap-diff-lines');
+const fixCiInput = document.getElementById('fix-ci-enabled');
 const pullRequestSidebarToggleInput = document.getElementById('pull-request-sidebar-toggle-enabled');
 const ludicrousModeInput = document.getElementById('ludicrous-mode');
 const spellcheckUseProjectInput = document.getElementById('spellcheck-use-chatgpt-project');
@@ -411,6 +412,7 @@ async function loadSettings() {
     webSquashFilterSync: true,
     webSquashSeparator: 'underscores',
     wrapDiffLines: true,
+    fixCiEnabled: true,
     pullRequestSidebarToggleEnabled: true,
     ludicrousMode: false,
     spellcheckUseChatgptProject: false,
@@ -425,7 +427,7 @@ async function loadSettings() {
     hideEmptySidebarSections: false,
     hidePullRequestParticipants: false,
     hidePullRequestMergeStatus: false,
-    readyToMergeLabel: '',
+    readyToMergeLabel: 'Ready to flip',
     hidePullRequestCodeButton: false,
     hideFooter: false,
     openCodeInVsCodeWeb: true,
@@ -480,6 +482,7 @@ async function loadSettings() {
   webSquashSeparatorInput.value = ['underscores', 'hyphens', 'none'].includes(settings.webSquashSeparator)
     ? settings.webSquashSeparator : 'underscores';
   wrapDiffLinesInput.checked = Boolean(settings.wrapDiffLines);
+  fixCiInput.checked = settings.fixCiEnabled !== false;
   pullRequestSidebarToggleInput.checked = Boolean(settings.pullRequestSidebarToggleEnabled);
   ludicrousModeInput.checked = settings.ludicrousMode === true;
   spellcheckUseProjectInput.checked = settings.spellcheckUseChatgptProject === true;
@@ -611,6 +614,7 @@ async function saveSettings() {
     webSquashFilterSync: webSquashFilterSyncInput.checked,
     webSquashSeparator: webSquashSeparatorInput.value,
     wrapDiffLines: wrapDiffLinesInput.checked,
+    fixCiEnabled: fixCiInput.checked,
     pullRequestSidebarToggleEnabled: pullRequestSidebarToggleInput.checked,
     ludicrousMode: ludicrousModeInput.checked,
     spellcheckUseChatgptProject: spellcheckUseProjectInput.checked,
@@ -683,6 +687,7 @@ webSquashOmitEmojiBulletsInput.addEventListener('change', () => void saveSetting
 webSquashFilterSyncInput.addEventListener('change', () => void saveSettings());
 webSquashSeparatorInput.addEventListener('change', () => void saveSettings());
 wrapDiffLinesInput.addEventListener('change', () => void saveSettings());
+fixCiInput.addEventListener('change', () => void saveSettings());
 pullRequestSidebarToggleInput.addEventListener('change', () => void saveSettings());
 ludicrousModeInput.addEventListener('change', () => void saveSettings());
 spellcheckUseProjectInput.addEventListener('change', () => void saveSettings());
