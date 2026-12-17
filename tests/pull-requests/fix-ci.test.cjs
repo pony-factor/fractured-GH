@@ -7,28 +7,33 @@ const vm = require('node:vm');
 const source = fs.readFileSync(path.join(__dirname,
   '../../features/pull-requests/fix-ci.js'), 'utf8');
 
-function setup(pathname, withSidebar = false) {
+function setup(pathname) {
   const location = { pathname };
   const callbacks = {};
   const tasks = [];
   let link = null;
   let linkParent = null;
   let observer, onStorage;
-  const heading = {
-    get nextElementSibling() { return linkParent === this ? link : null; },
-    after(node) { link = node; linkParent = this; },
+  const cluster = {};
+  let withCode = true;
+  const bell = { matches: () => true, querySelector: () => ({}), querySelectorAll: () => [] };
+  const code = {
+    parentElement: cluster,
+    matches: () => true,
+    closest: () => null,
+    querySelector: () => ({}),
+    nextElementSibling: bell,
+    get previousElementSibling() { return linkParent === cluster ? link : null; },
+    before(node) { link = node; linkParent = cluster; },
   };
+  const header = {
+    matches: () => false,
+    querySelectorAll: () => withCode ? [code] : [],
+  };
+  cluster.parentElement = header;
+  const heading = { parentElement: header, closest: () => header };
   let title = heading;
-  const hamburger = {};
-  const sidebar = {
-    get firstElementChild() { return linkParent === this ? link : hamburger; },
-    prepend(node) { link = node; linkParent = this; },
-  };
   const document = {
-    getElementById(id) {
-      if (id === 'fractured-pr-sidebar-toggle-holder' && withSidebar) return sidebar;
-      return link?.id === id ? link : null;
-    },
     querySelector() { return title; },
     querySelectorAll(selector) {
       assert.equal(selector, 'a#fractured-fix-ci');
@@ -66,7 +71,7 @@ function setup(pathname, withSidebar = false) {
   flush();
   return {
     get link() { return link; },
-    get sidebarFirst() { return sidebar.firstElementChild; },
+    get beforeCode() { return code.previousElementSibling; },
     navigate(pathname, event = 'turbo:load') {
       location.pathname = pathname;
       callbacks[event]();
@@ -75,7 +80,7 @@ function setup(pathname, withSidebar = false) {
     mutate() { observer(); flush(); },
     setEnabled(enabled) { onStorage({ fixCiEnabled: { newValue: enabled } }, 'local'); flush(); },
     setTitle(present) { title = present ? heading : null; observer(); flush(); },
-    setSidebar(present) { withSidebar = present; observer(); flush(); },
+    setCode(present) { withCode = present; observer(); flush(); },
   };
 }
 
@@ -116,26 +121,24 @@ test('handles a PR heading that is temporarily absent', () => {
   assert.ok(app.link);
 });
 
-test('moves above the hamburger when the sidebar control arrives', () => {
+test('places the shortcut immediately before Code and hides it while the toolbar is absent', () => {
   const app = setup('/PDF-magic/opener/pull/819');
-  const original = app.link;
-  assert.notEqual(app.sidebarFirst, original);
-  app.setSidebar(true);
-  assert.equal(app.sidebarFirst, original);
-  app.setSidebar(false);
-  assert.equal(app.link, original);
-  assert.notEqual(app.sidebarFirst, original);
+  assert.equal(app.beforeCode, app.link);
+  app.setCode(false);
+  assert.equal(app.link, null);
+  app.setCode(true);
+  assert.equal(app.beforeCode, app.link);
 });
 
-test('disable removes the shortcut and enabling restores it without changing the sidebar', () => {
-  const app = setup('/owner/repo/pull/7', true);
-  assert.equal(app.sidebarFirst, app.link);
+test('disable removes the shortcut and enabling restores it', () => {
+  const app = setup('/owner/repo/pull/7');
+  assert.equal(app.beforeCode, app.link);
   app.setEnabled(false);
   assert.equal(app.link, null);
   app.mutate();
   assert.equal(app.link, null);
   app.setEnabled(true);
-  assert.equal(app.sidebarFirst, app.link);
+  assert.equal(app.beforeCode, app.link);
 });
 
 function setupChat() {

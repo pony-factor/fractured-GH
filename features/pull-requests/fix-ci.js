@@ -2,7 +2,11 @@
   'use strict';
 
   const ID = 'fractured-fix-ci';
-  const SIDEBAR_HOLDER_ID = 'fractured-pr-sidebar-toggle-holder';
+  const TITLE = 'h1.gh-header-title, #partial-discussion-header h1, '
+    + '[data-testid="pull-request-title"], [data-testid="pull-request-header"] h1, main h1';
+  const HEADER = '[data-testid="pull-request-header"], #partial-discussion-header, .gh-header';
+  const BUTTON = 'button, summary, [role="button"]';
+  const BELL = 'svg.octicon-bell, svg.octicon-bell-fill, svg.octicon-bell-slash, svg.octicon-bell-disabled';
   const PARAM = 'fractured-fix-ci';
   const PR_PATH = /^\/[\w.-]+\/[\w.-]+\/pull\/\d+(?=\/|$)/;
 
@@ -90,6 +94,40 @@
   let enabled = false;
   let queued = false;
 
+  function matchesControl(control, icon, name) {
+    return control.querySelector(icon)
+      || name.test(control.getAttribute('aria-label') || control.getAttribute('title') || '');
+  }
+
+  function findCodeAction(title) {
+    const header = title.closest(HEADER);
+    // New PR tabs can render the title and toolbar without a named wrapper.
+    // Walk the title region only; never scan the repo nav or the PR body.
+    for (let region = title.parentElement, depth = 0;
+      region && depth < 6 && !region.matches('main, body, [role="main"]');
+      region = region.parentElement, depth++) {
+      for (const control of region.querySelectorAll(BUTTON)) {
+        if (control.closest('nav, [role="navigation"], [role="tablist"]')) continue;
+        if (!matchesControl(control, 'svg.octicon-code', /^(?:code|check ?out(?:(?: this)? pull request)?)$/i)) continue;
+        if (!control.matches('summary, [aria-haspopup], [aria-expanded]')) continue;
+        // Walk out through an optional native button/tooltip wrapper. The
+        // neighboring subscription bell identifies the top PR action cluster.
+        for (let item = control; item.parentElement && item !== region; item = item.parentElement) {
+          const neighbor = item.nextElementSibling;
+          if (!neighbor) continue;
+          const subscriptions = [
+            ...(neighbor.matches(BUTTON) ? [neighbor] : []),
+            ...neighbor.querySelectorAll(BUTTON),
+          ];
+          if (subscriptions.some(candidate => matchesControl(candidate, BELL,
+            /^(?:subscribe|unsubscribe|notifications)(?: to this pull request)?$/i))) return item;
+        }
+      }
+      if (region === header) break;
+    }
+    return null;
+  }
+
   function refresh() {
     queued = false;
     // A restored Turbo snapshot can contain more than one previous copy.
@@ -100,16 +138,14 @@
       return;
     }
     const match = location.pathname.match(PR_PATH);
-    const holder = match && document.getElementById(SIDEBAR_HOLDER_ID);
-    const title = match && !holder && document.querySelector(
-      'h1.gh-header-title, #partial-discussion-header h1, '
-      + '[data-testid="pull-request-title"], [data-testid="pull-request-header"] h1, main h1',
-    );
-    if (!holder && !title) {
+    const title = match && document.querySelector(TITLE);
+    const code = title && findCodeAction(title);
+    if (!code) {
+      // Don't fall back to the title or sidebar while a tab is remounting.
       owned.forEach(link => link.remove());
       return;
     }
-    const preferred = holder?.firstElementChild ?? title?.nextElementSibling;
+    const preferred = code.previousElementSibling;
     const existing = owned.includes(preferred) ? preferred : owned[0];
     for (const duplicate of owned) if (duplicate !== existing) duplicate.remove();
 
@@ -134,13 +170,8 @@
       link.style.flexShrink = '0';
     }
     if (link.href !== chatUrl.href) link.href = chatUrl.href;
-    if (holder) {
-      link.style.marginInlineStart = '';
-      if (holder.firstElementChild !== link) holder.prepend(link);
-    } else {
-      link.style.marginInlineStart = '8px';
-      if (title.nextElementSibling !== link) title.after(link);
-    }
+    link.style.marginInlineStart = '';
+    if (code.previousElementSibling !== link) code.before(link);
   }
 
   function schedule() {
