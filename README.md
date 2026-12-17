@@ -21,3 +21,31 @@ node scripts/smoke-extension.mjs
 ```
 
 Set `EXTENSION_PATH` to an extracted extension ZIP directory to test a packaged build. Otherwise, the smoke test loads the current checkout.
+
+### Notification rules
+
+In **Full settings → General → Notifications → Notification rules**, paste,
+edit, or copy out a version 1 JSON rule list. Save a draft, then open the
+GitHub inbox. Fractured previews matches on up to 30 loaded rows before
+you enable the draft for new notifications or for existing loaded rows
+as well. Rules run only on loaded rows while the inbox is visible; they
+never advance pagination or process saved notifications. If the native
+per-thread Read or Done button cannot be identified, Fractured leaves
+the thread unchanged. Hide affects the browser only.
+
+Rules are evaluated in order; the first active matching rule wins. Set
+`enabled` on each rule, `match` to `all` or `any`, and `action` to
+`read`, `done`, or `hide`. Conditions specify `field`, `operator`, and
+`value`, with optional `negate: true`. The fields are `repository`,
+`organization` (repository owner), `reason`, `subjectType`, `title`,
+and `actor`. Operators are `equals`, `contains`, and `regex` (title only,
+bounded syntax; no groups, alternatives, or repetitions). Each rule can
+include an `exceptions` array. Missing evidence never satisfies
+a condition, and an unverified exception prevents acting. Actor matches
+currently require a verifiable issue or pull-request comment author;
+participant lists are not evidence. `protectPriority` defaults to true
+and skips mentions, assignments, review requests, and unknown reasons.
+
+The versioned JSON is portable for other clients such as Mobli. Saving
+a draft does not enable it, import authentication, or synchronize it
+with another client. Enable rules separately for the signed-in account.

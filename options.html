@@ -33,6 +33,18 @@
             <span class="summary-meta">Busy status and organization inboxes</span>
           </summary>
           <div class="foldout-body">
+            <details class="settings-foldout">
+              <summary>Notification rules</summary>
+              <div class="foldout-body">
+                <p>Import or edit a portable rule list. Save a draft, then open your
+                  <a href="https://github.com/notifications">GitHub inbox</a> to preview matches before enabling it.</p>
+                <label for="notification-rule-editor">Ordered rules (JSON)</label>
+                <textarea id="notification-rule-editor" rows="12" cols="48" spellcheck="false"></textarea>
+                <button id="notification-rule-save" class="secondary" type="button">Save rule draft</button>
+                <button id="notification-rule-disable" class="secondary" type="button">Turn off active rules</button>
+                <p id="notification-rule-status" role="status"></p>
+              </div>
+            </details>
             <label class="preference">
 
             <input id="hide-inbox-while-busy" type="checkbox" />
@@ -1079,6 +1091,8 @@
       </div>
     </template>
 
+    <script src="features/notifications/rule-policy.js"></script>
+    <script src="notification-rule-options.js"></script>
     <script src="options.js"></script>
     <script src="options-page.js"></script>
   </body>

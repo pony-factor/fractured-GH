@@ -29,6 +29,7 @@
         "features/pony-headings.css",
         "features/promote-display-names.css",
         "features/comment-highlights.css",
+        "features/notifications/inbox-rules.css",
         "features/commits/web-squash-formatter.css",
         "features/interface/rotating-404-fan-art.css"
       ],
@@ -67,6 +68,8 @@
         "features/notifications/organization.js",
         "features/notifications/main-inbox.js",
         "features/notifications/mute-accounts-inbox.js",
+        "features/notifications/rule-policy.js",
+        "features/notifications/inbox-rules.js",
         "features/interface/relative-times.js",
         "features/commits/title-emojis.js",
         "features/commits/message-simplifier.js",
