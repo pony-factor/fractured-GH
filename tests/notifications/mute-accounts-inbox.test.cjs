@@ -8,7 +8,7 @@ const script = fs.readFileSync(path.join(__dirname, '../../features/notification
 const {
   normalizeAccount, accountFromHref, isMutedActor, notificationParticipants,
   isMutedAccountNotification, isInbox, notificationLink, notificationComment, notificationId, doneButton, createDoneRequest,
-  cleanMergedBranch, pruneExpiredEntries,
+  cleanMergedBranch, pruneExpiredEntries, closedPullCandidate, verifiedCloseActor, fetchClosedActor,
 } = require('../../features/notifications/mute-accounts-inbox.js');
 const flush = () => new Promise((resolve) => setImmediate(resolve));
 
@@ -79,7 +79,7 @@ test('cleans up only the verified, unchanged fork branch named in a merge notifi
   assert.equal((await run({ postOk: false })).deleted, false);
 });
 
-function row(avatars = [], { more = '', saved = false, actor = null, id = '123', button = null, form = null, href = null } = {}) {
+function row(avatars = [], { more = '', saved = false, actor = null, id = '123', button = null, form = null, href = null, reason = '', timestamp = '2026-11-06T16:00:00Z' } = {}) {
   const attributes = new Map([['data-notification-id', id]]);
   if (actor) attributes.set('data-notification-actor', actor);
   const links = avatars.map((href) => ({ getAttribute: () => href }));
@@ -97,7 +97,7 @@ function row(avatars = [], { more = '', saved = false, actor = null, id = '123',
       if (selector === '.AvatarStack') return stack;
       if (selector.startsWith('.notification-starred')) return saved ? {} : null;
       if (selector === 'input[name="notification_ids[]"]') return null;
-      if (selector === 'relative-time') return { getAttribute: () => '2026-11-06T16:00:00Z' };
+      if (selector === 'relative-time') return { getAttribute: () => timestamp };
       if (selector === 'form[action="/notifications/beta/archive"]') return doneForm;
       if (selector === 'a[href*="notification_referrer_id="]' && href) return { getAttribute: () => href };
       return null;
@@ -105,6 +105,8 @@ function row(avatars = [], { more = '', saved = false, actor = null, id = '123',
     querySelectorAll: (selector) => {
       if (selector === '.AvatarStack-body a[href]') return links;
       if (selector === 'form[action]') return [doneForm];
+      if (selector.startsWith('[data-testid="notification-reason"]') && reason)
+        return [{ textContent: reason, closest: () => null }];
       return [];
     },
   };
@@ -333,4 +335,100 @@ test('notification retry cache discards expired attempts but retains active retr
   const actors = new Map([['old', { time: 0, result: 'old' }], ['new', { time: now, result: 'new' }]]);
   pruneExpiredEntries(actors, entry => entry.time, now);
   assert.deepEqual([...actors.keys()], ['new']);
+});
+
+test('plain state-change PR links only use the reason label, not participant or title text', () => {
+  const url = new URL('https://github.com/example/project/pull/12?notification_referrer_id=NT_demo');
+  const fixture = (text, inTitle) => ({ querySelectorAll: () => [{ textContent: text, closest: () => inTitle }] });
+  assert.deepEqual(closedPullCandidate(fixture('state change', false), url), { path: '/example/project/pull/12' });
+  assert.equal(closedPullCandidate(fixture('state change', true), url), null);
+  assert.equal(closedPullCandidate(fixture('comment', false), url), null);
+  assert.equal(closedPullCandidate(fixture('state change', false), new URL(url.href + '#event-42')), null);
+});
+
+test('close actor requires exact current closed PR, matching timestamp, and consistent timeline evidence', async () => {
+  const candidate = { path: '/example/project/pull/12' };
+  const timestamp = '2026-12-13T17:35:01Z';
+  const layout = { repository: { ownerLogin: 'example', name: 'project' },
+    pullRequest: { number: 12, state: 'CLOSED', mergeCommitSha: null, author: { login: 'not-actor' } } };
+  const fields = { timestamp, additionalInfo: { issueEvent: { eventType: 'closed' } } };
+  const timeline = { summary: { closed: { count: 1, events: [{ ...fields, user: { login: 'Viewer' } }] } },
+    timeline: [{ ...fields, id: 'IssueEvent_42', user: { displayLogin: 'Viewer' } }] };
+  assert.equal(verifiedCloseActor(layout, timeline, candidate, timestamp), 'viewer');
+  for (const [page, data, time] of [
+    [{ ...layout, pullRequest: { ...layout.pullRequest, state: 'MERGED' } }, timeline, timestamp],
+    [{ ...layout, pullRequest: { ...layout.pullRequest, mergeCommitSha: 'a'.repeat(40) } }, timeline, timestamp],
+    [{ ...layout, pullRequest: { ...layout.pullRequest, number: 13 } }, timeline, timestamp],
+    [layout, timeline, '2026-12-13T17:35:02Z'],
+    [layout, { ...timeline, summary: { closed: { ...timeline.summary.closed, count: 2 } } }, timestamp],
+    [layout, { ...timeline, timeline: [...timeline.timeline, { ...fields, id: 'IssueEvent_43' }] }, timestamp],
+    [layout, { ...timeline, timeline: [{ ...timeline.timeline[0], user: { displayLogin: 'different-human' } }] }, timestamp],
+  ]) assert.equal(verifiedCloseActor(page, data, candidate, time), '');
+  const calls = [];
+  const fetchPage = async (path, options) => {
+    calls.push([path, options]);
+    return { ok: true, redirected: false, url: 'https://github.com' + path,
+      json: async () => timeline, text: async () => '' };
+  };
+  assert.equal(await fetchClosedActor(candidate, timestamp, fetchPage, () => layout), 'viewer');
+  assert.deepEqual(calls, [
+    [candidate.path + '/page_data/catch_up?since=2026-12-13T17%3A30%3A01.000Z', undefined],
+    [candidate.path, { html: true }],
+  ]);
+  assert.equal(await fetchClosedActor(candidate, timestamp, async path =>
+    ({ ...(await fetchPage(path)), redirected: true }), () => layout), '');
+});
+
+test('synthetic inbox marks only the current viewer’s verified close using its existing per-row action', async () => {
+  const timestamp = '2026-12-13T17:35:01Z';
+  const rows = Array.from({ length: 5 }, (_, i) => row(['/other-human', '/viewer'], {
+    id: String(120 + i), href: '/example/project/pull/' + (12 + i) + '?notification_referrer_id=NT_demo',
+    reason: 'state change', timestamp: i === 4 ? '2026-12-13T17:35:02Z' : timestamp, saved: i === 3,
+  }));
+  const fields = { timestamp, additionalInfo: { issueEvent: { eventType: 'closed' } } };
+  const requests = [];
+  const timers = new Map();
+  let timer = 0;
+  const doc = {
+    documentElement: {},
+    querySelector: selector => selector === 'meta[name="user-login"]' ? { content: 'Viewer' } : null,
+    querySelectorAll: () => rows,
+    addEventListener() {},
+  };
+  const window = {
+    location: new URL('https://github.com/notifications'),
+    setInterval() {},
+    setTimeout(fn) { timers.set(++timer, fn); return timer; },
+    clearTimeout(id) { timers.delete(id); },
+    async fetch(path, options) {
+      assert.equal(options.method, 'GET');
+      assert.equal(options.redirect, 'manual');
+      assert.doesNotMatch(path, /notification_referrer_id|archive|delete_head_ref/);
+      requests.push(path);
+      const id = Number(/\/pull\/(\d+)/.exec(path)[1]);
+      const user = id === 13 ? 'other-human' : 'Viewer';
+      return { ok: true, url: 'https://github.com' + path, redirected: false,
+        json: async () => ({ summary: { closed: { count: 1, events: [{ ...fields, user: { login: user } }] } },
+          timeline: [{ ...fields, id: 'IssueEvent_42', user: { displayLogin: user } }] }),
+        text: async () => JSON.stringify({ payload: { pullRequestsLayoutRoute: {
+          repository: { ownerLogin: 'example', name: 'project' },
+          pullRequest: { number: id, state: id === 14 ? 'MERGED' : 'CLOSED', mergeCommitSha: null },
+        } } }),
+      };
+    },
+  };
+  vm.runInNewContext(script, {
+    window, document: doc, AbortSignal, URL, URLSearchParams,
+    chrome: { storage: { local: { get: async () => ({ mutedInboxAccounts: [] }) },
+      onChanged: { addListener() {} } } },
+    MutationObserver: class { observe() {} },
+    DOMParser: class {
+      parseFromString(html) { return { querySelector: () => ({ textContent: html }) }; }
+    },
+  });
+  await flush();
+  [...timers.values()].forEach(fn => fn());
+  await flush();
+  assert.deepEqual(rows.map(r => r.checkedButton.clicks), [1, 0, 0, 0, 0]);
+  assert.ok(requests.every(url => !url.includes('/pull/15')));
 });
