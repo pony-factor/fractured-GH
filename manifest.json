@@ -121,7 +121,8 @@
     {
       "resources": [
         "fonts/CelestiaMediumRedux.ttf",
-        "icons/fractured.png"
+        "icons/fractured.png",
+        "icons/fractured.gif"
       ],
       "matches": [
         "https://github.com/*"

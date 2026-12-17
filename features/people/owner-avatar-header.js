@@ -458,7 +458,8 @@
       stopInvalidatedContext();
       return;
     }
-    brandImageUrl = chrome.runtime.getURL('icons/fractured.png');
+    const animate = window.matchMedia?.('(prefers-reduced-motion: no-preference)')?.matches === true;
+    brandImageUrl = chrome.runtime.getURL(animate ? 'icons/fractured.gif' : 'icons/fractured.png');
     chrome.storage.onChanged.addListener((changes, areaName) => {
       if (stopped || areaName !== 'local' || !(ENABLED_KEY in changes)) return;
       void loadSettings();
