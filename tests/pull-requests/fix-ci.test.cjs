@@ -13,7 +13,7 @@ function setup(pathname, withSidebar = false) {
   const tasks = [];
   let link = null;
   let linkParent = null;
-  let observer;
+  let observer, onStorage;
   const heading = {
     get nextElementSibling() { return linkParent === this ? link : null; },
     after(node) { link = node; linkParent = this; },
@@ -30,6 +30,10 @@ function setup(pathname, withSidebar = false) {
       return link?.id === id ? link : null;
     },
     querySelector() { return title; },
+    querySelectorAll(selector) {
+      assert.equal(selector, 'a#fractured-fix-ci');
+      return link ? [link] : [];
+    },
     createElement(tag) {
       assert.equal(tag, 'a');
       return {
@@ -42,6 +46,13 @@ function setup(pathname, withSidebar = false) {
   };
   vm.runInNewContext(source, {
     document, location, URL, URLSearchParams,
+    chrome: { storage: {
+      onChanged: { addListener(listener) { onStorage = listener; } },
+      local: { get(defaults) { return { then(callback) {
+        callback(defaults);
+        return { catch() {} };
+      } }; } },
+    } },
     window: { addEventListener(name, callback) { callbacks[name] = callback; } },
     queueMicrotask(callback) { tasks.push(callback); },
     MutationObserver: class {
@@ -62,6 +73,7 @@ function setup(pathname, withSidebar = false) {
       flush();
     },
     mutate() { observer(); flush(); },
+    setEnabled(enabled) { onStorage({ fixCiEnabled: { newValue: enabled } }, 'local'); flush(); },
     setTitle(present) { title = present ? heading : null; observer(); flush(); },
     setSidebar(present) { withSidebar = present; observer(); flush(); },
   };
@@ -113,6 +125,17 @@ test('moves above the hamburger when the sidebar control arrives', () => {
   app.setSidebar(false);
   assert.equal(app.link, original);
   assert.notEqual(app.sidebarFirst, original);
+});
+
+test('disable removes the shortcut and enabling restores it without changing the sidebar', () => {
+  const app = setup('/owner/repo/pull/7', true);
+  assert.equal(app.sidebarFirst, app.link);
+  app.setEnabled(false);
+  assert.equal(app.link, null);
+  app.mutate();
+  assert.equal(app.link, null);
+  app.setEnabled(true);
+  assert.equal(app.sidebarFirst, app.link);
 });
 
 function setupChat() {

@@ -80,11 +80,25 @@
     return;
   }
 
+  const ENABLE_KEY = 'fixCiEnabled';
+  const INSTANCE = Symbol.for('fractured.fixCi.reconciler');
+  if (globalThis[INSTANCE]) {
+    globalThis[INSTANCE]();
+    return;
+  }
+
+  let enabled = false;
   let queued = false;
 
   function refresh() {
     queued = false;
-    const existing = document.getElementById(ID);
+    // A restored Turbo snapshot can contain more than one previous copy.
+    // Limit cleanup to this feature's own anchors, never other rail actions.
+    const owned = [...document.querySelectorAll('a#' + ID)];
+    if (!enabled) {
+      owned.forEach(link => link.remove());
+      return;
+    }
     const match = location.pathname.match(PR_PATH);
     const holder = match && document.getElementById(SIDEBAR_HOLDER_ID);
     const title = match && !holder && document.querySelector(
@@ -92,9 +106,12 @@
       + '[data-testid="pull-request-title"], [data-testid="pull-request-header"] h1, main h1',
     );
     if (!holder && !title) {
-      existing?.remove();
+      owned.forEach(link => link.remove());
       return;
     }
+    const preferred = holder?.firstElementChild ?? title?.nextElementSibling;
+    const existing = owned.includes(preferred) ? preferred : owned[0];
+    for (const duplicate of owned) if (duplicate !== existing) duplicate.remove();
 
     const chatUrl = new URL('https://chatgpt.com/');
     chatUrl.hash = new URLSearchParams({ [PARAM]: match[0] }).toString();
@@ -136,5 +153,16 @@
   document.addEventListener('turbo:load', schedule);
   document.addEventListener('pjax:end', schedule);
   window.addEventListener('popstate', schedule);
-  schedule();
+  globalThis[INSTANCE] = schedule;
+  let receivedChange = false;
+  chrome.storage.onChanged.addListener((changes, area) => {
+    if (area !== 'local' || !changes[ENABLE_KEY]) return;
+    receivedChange = true;
+    enabled = changes[ENABLE_KEY].newValue !== false;
+    schedule();
+  });
+  void chrome.storage.local.get({ [ENABLE_KEY]: true }).then(settings => {
+    if (!receivedChange) enabled = settings[ENABLE_KEY] !== false;
+    schedule();
+  }).catch(() => schedule());
 })();

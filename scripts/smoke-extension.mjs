@@ -136,7 +136,9 @@ try {
   const pr = await context.newPage();
   await pr.route("https://github.com/fractured-ci/example/pull/1", route => route.fulfill({
     contentType: "text/html",
-    body: `<!doctype html><html><body><main><div role="group">
+    body: `<!doctype html><html><body><main><h1 class="gh-header-title">Fixture PR</h1>
+      <div id="fractured-pr-sidebar-toggle-holder"><button id="fixture-pr-menu">PR menu</button></div>
+      <div role="group">
       <button id="merge-action" type="button">Merge pull request</button>
       <button id="method-trigger" aria-label="Select merge method" aria-controls="method-menu" aria-expanded="false" type="button">▼</button>
       <div id="method-menu" role="menu" hidden>
@@ -166,6 +168,47 @@ try {
       </script></main></body></html>`,
   }));
   await pr.goto("https://github.com/fractured-ci/example/pull/1");
+  const fixCi = pr.locator("a#fractured-fix-ci");
+  const rail = pr.locator("#fractured-pr-sidebar-toggle-holder");
+  await expect(rail.locator("a#fractured-fix-ci + #fixture-pr-menu")).toHaveCount(1);
+  await pr.evaluate(() => {
+    const rail = document.getElementById("fractured-pr-sidebar-toggle-holder");
+    const shortcut = rail.querySelector("a#fractured-fix-ci");
+    rail.append(shortcut.cloneNode(true));
+    const unrelated = document.createElement("button");
+    unrelated.id = "unrelated-crystal-ball";
+    unrelated.textContent = "🔮";
+    rail.append(unrelated);
+    const replacement = rail.cloneNode(true);
+    rail.replaceWith(replacement);
+    document.dispatchEvent(new Event("turbo:load"));
+  });
+  await expect(fixCi).toHaveCount(1);
+  await expect(rail.locator("a#fractured-fix-ci + #fixture-pr-menu")).toHaveCount(1);
+  await expect(pr.locator("#unrelated-crystal-ball")).toHaveCount(1);
+  await worker.evaluate(() => chrome.storage.local.set({ fixCiEnabled: false }));
+  await expect(fixCi).toHaveCount(0);
+  await expect(pr.locator("#fixture-pr-menu")).toHaveCount(1);
+  await worker.evaluate(() => chrome.storage.local.set({ fixCiEnabled: true }));
+  await expect(fixCi).toHaveCount(1);
+  await pr.evaluate(() => {
+    history.pushState(null, "", "/fractured-ci/example/issues/2");
+    document.dispatchEvent(new Event("turbo:load"));
+  });
+  await expect(fixCi).toHaveCount(0);
+  await pr.evaluate(() => {
+    history.pushState(null, "", "/fractured-ci/example/pull/2/files");
+    document.dispatchEvent(new Event("turbo:load"));
+  });
+  await expect(fixCi).toHaveAttribute("href", /pull%2F2$/);
+  await pr.evaluate(() => {
+    document.getElementById("fractured-pr-sidebar-toggle-holder").remove();
+  });
+  await expect(pr.locator("h1 + a#fractured-fix-ci")).toHaveCount(1);
+  await pr.evaluate(() => {
+    history.replaceState(null, "", "/fractured-ci/example/pull/1");
+    document.dispatchEvent(new Event("turbo:load"));
+  });
   const primary = pr.locator("#merge-action");
   const ludicrousIcon = "data-fractured-ludicrous-squash";
   const ludicrousMode = options.locator("#ludicrous-mode");
