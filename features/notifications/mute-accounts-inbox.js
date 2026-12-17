@@ -100,6 +100,65 @@
     return commit ? { kind: 'commit', path: url.pathname, head: commit[1] } : null;
   }
 
+  function closedPullCandidate(row, url) {
+    if (!url || url.hash || !/^\/[\w-]+\/[\w.-]+\/pull\/[1-9]\d*$/.test(url.pathname)
+      || url.pathname.split('/').some(part => part === '.' || part === '..')) return null;
+    // Only the actual reason label, never text from the notification title.
+    const marker = [...row.querySelectorAll('[data-testid="notification-reason"], .notification-reason, p, span')]
+      .some(node => !node.closest('a, button') && /^state\s+change$/i.test(node.textContent.trim()));
+    return marker ? { path: url.pathname } : null;
+  }
+
+  function eventTimestamp(value) {
+    if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?Z$/.test(value)) return NaN;
+    return Math.floor(Date.parse(value) / 1000) * 1000;
+  }
+
+  function verifiedCloseActor(layout, data, candidate, timestamp) {
+    const [, owner, repo, , number] = candidate.path.split('/');
+    const pull = layout?.pullRequest;
+    const time = eventTimestamp(timestamp);
+    if (!Number.isFinite(time) || normalizeAccount(layout?.repository?.ownerLogin) !== owner.toLowerCase()
+      || layout?.repository?.name?.toLowerCase() !== repo.toLowerCase()
+      || pull?.number !== Number(number) || pull.state !== 'CLOSED' || pull.mergeCommitSha !== null
+      || !Array.isArray(data?.timeline)) return '';
+    const summary = data.summary;
+    const closed = summary?.closed;
+    if (closed?.count !== 1 || !Array.isArray(closed.events) || closed.events.length !== 1
+      || summary.reopened?.count || summary.merged?.count) return '';
+    const eventType = item => item?.additionalInfo?.issueEvent?.eventType;
+    const transitions = data.timeline.filter(item => ['closed', 'reopened', 'merged'].includes(eventType(item)));
+    if (transitions.length !== 1) return '';
+    const [event] = transitions;
+    const [combined] = closed.events;
+    const actor = normalizeAccount(event.user?.displayLogin);
+    if (!actor || eventType(event) !== 'closed' || eventType(combined) !== 'closed'
+      || !/^IssueEvent_\d+$/.test(event.id || '') || eventTimestamp(event.timestamp) !== time
+      || eventTimestamp(combined.timestamp) !== time || normalizeAccount(combined.user?.login) !== actor) return '';
+    return actor;
+  }
+
+  async function fetchClosedActor(candidate, timestamp, fetchPage, readLayout) {
+    const time = eventTimestamp(timestamp);
+    if (!Number.isFinite(time)) return '';
+    const query = new URLSearchParams({ since: new Date(time - MIN_RETRY_MS).toISOString() });
+    const timelinePath = candidate.path + '/page_data/catch_up?' + query;
+    // Plain, same-origin GETs only. No referrer ID, redirect, or browser visit.
+    const confirmed = (response, path) => response.ok && !response.redirected
+      && response.url === new URL(path, 'https://github.com').href;
+    try {
+      const timeline = await fetchPage(timelinePath);
+      if (!confirmed(timeline, timelinePath)) return '';
+      const data = await timeline.json();
+      if (data?.summary?.closed?.count !== 1) return '';
+      const page = await fetchPage(candidate.path, { html: true });
+      if (!confirmed(page, candidate.path)) return '';
+      return verifiedCloseActor(readLayout(await page.text()), data, candidate, timestamp);
+    } catch {
+      return '';
+    }
+  }
+
   function mergeActor(data, id) {
     if (!Array.isArray(data?.timeline)) return '';
     const item = data.timeline.find((item) => item?.id === id);
@@ -246,7 +305,7 @@
       notificationParticipants, isMutedAccountNotification, isInbox,
       notificationLink, notificationComment,
       notificationId, doneButton, createDoneRequest,
-      cleanMergedBranch, pruneExpiredEntries,
+      cleanMergedBranch, pruneExpiredEntries, closedPullCandidate, verifiedCloseActor, fetchClosedActor,
     };
     return;
   }
@@ -329,6 +388,16 @@
     if (isSaved(row)) return false;
     const matchesActor = (actor) => Boolean(actor) && (actor === viewer || isMutedActor(actor, accounts));
     const url = notificationLink(row);
+    const close = closedPullCandidate(row, url);
+    if (close) {
+      if (!viewer) return false;
+      const timestamp = notificationTime(row);
+      const actor = await lookupActors('close:' + close.path + ':' + timestamp,
+        () => fetchClosedActor(close, timestamp, fetchCleanupPage, readPullLayout));
+      return actor === viewer && url.href === notificationLink(row)?.href
+        && timestamp === notificationTime(row) && !isSaved(row)
+        && Boolean(closedPullCandidate(row, notificationLink(row)));
+    }
     const activity = pullRequestActivity(url);
     if (activity) {
       const timestamp = notificationTime(row);
