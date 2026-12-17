@@ -427,7 +427,7 @@ async function loadSettings() {
     hideEmptySidebarSections: false,
     hidePullRequestParticipants: false,
     hidePullRequestMergeStatus: false,
-    readyToMergeLabel: '',
+    readyToMergeLabel: 'Ready to flip',
     hidePullRequestCodeButton: false,
     hideFooter: false,
     openCodeInVsCodeWeb: true,

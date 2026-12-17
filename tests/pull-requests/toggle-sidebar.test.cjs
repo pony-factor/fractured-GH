@@ -8,7 +8,7 @@ const source = fs.readFileSync(
   path.join(__dirname, '../../features/pull-requests/toggle-sidebar.js'), 'utf8',
 );
 
-function setup({ modern = false } = {}) {
+function setup({ modern = false, preview = false } = {}) {
   const settings = { pullRequestSidebarToggleEnabled: true, pullRequestSidebarCollapsed: false };
   const location = { pathname: '/owner/repo/pull/68' };
   const listeners = new Map();
@@ -65,6 +65,7 @@ function setup({ modern = false } = {}) {
       this.isConnected = false;
     }
   }
+  Element.prototype.closest = () => null;
   const layout = new Element();
   const main = new Element();
   const column = new Element();
@@ -98,7 +99,7 @@ function setup({ modern = false } = {}) {
     createElementNS() { return new Element(); },
     getElementById(id) { return styles.get(id) || null; },
     querySelectorAll(selector) {
-      return selector.includes(modern ? '#overview-status-and-details'
+      return selector.includes(preview ? '[aria-label="Status and details"]' : modern ? '#overview-status-and-details'
         : '#partial-discussion-sidebar') ? [sidebar] : [];
     },
     addEventListener(name, cb) { listeners.set(name, cb); },
@@ -232,4 +233,13 @@ test('the existing toggle follows the checks card as the overview updates', asyn
   app.removeChecksCard();
   await app.rerender();
   assert.equal(app.main.firstElementChild, holder);
+});
+
+test('the preview sidebar can be discovered by its named region', async () => {
+  const app = setup({ modern: true, preview: true });
+  await app.settle();
+  assert.equal(app.button().getAttribute('aria-label'), 'Hide pull request sidebar');
+  assert.ok(app.column.attrs.has('data-fractured-pr-sidebar-column'));
+  await app.click();
+  assert.equal(app.button().getAttribute('aria-expanded'), 'false');
 });

@@ -144,7 +144,19 @@ try {
           <span id="bell-wrapper"><button aria-label="Subscribe"><svg class="octicon-bell"></svg></button></span>
         </div>
       </div>
-      <div id="fractured-pr-sidebar-toggle-holder"><button id="fixture-pr-menu">PR menu</button></div>
+      <div id="preview-layout">
+        <div data-component="PageLayout.Content">
+          <section data-telemetry-action="pull_requests.conversation.region">
+            <div class="CondensedForYouContainer__fixture" aria-label="Recommended action">
+              <h3>Able to merge</h3><p>Some non-required checks are failing</p>
+            </div>
+          </section>
+        </div>
+        <aside data-component="PageLayout.Pane">
+          <section aria-label="Status and details"><h2>Status and details</h2></section>
+        </aside>
+      </div>
+      <p id="unrelated-merge-copy">Able to merge</p>
       <div id="commit-row"><button aria-label="Code" aria-haspopup="menu"><svg class="octicon-code"></svg></button></div>
       <div role="group">
       <button id="merge-action" type="button">Merge pull request</button>
@@ -177,9 +189,24 @@ try {
   }));
   await pr.goto("https://github.com/fractured-ci/example/pull/1");
   const fixCi = pr.locator("a#fractured-fix-ci");
-  const topOrder = pr.locator("#fixture-pr-actions > a#fractured-fix-ci + #code-wrapper + #bell-wrapper");
+  const topOrder = pr.locator("#fixture-pr-actions > a#fractured-fix-ci:has(+ #code-wrapper + #bell-wrapper)");
   const sidebar = pr.locator("#fractured-pr-sidebar-toggle-holder");
   await expect(topOrder).toHaveCount(1);
+  const sidebarToggle = sidebar.getByRole("button", { name: "Hide pull request sidebar" });
+  const pane = pr.locator('[data-component="PageLayout.Pane"]');
+  await expect(sidebarToggle).toBeVisible();
+  await sidebarToggle.click();
+  await expect(pane).toBeHidden();
+  await sidebar.getByRole("button", { name: "Show pull request sidebar" }).click();
+  await expect(pane).toBeVisible();
+  const mergeBanner = pr.locator('[aria-label="Recommended action"]');
+  await expect(mergeBanner.getByRole("heading")).toHaveText("Ready to flip");
+  await expect(mergeBanner.getByText("Some non-required checks are failing")).toBeVisible();
+  await expect(pr.locator("#unrelated-merge-copy")).toHaveText("Able to merge");
+  await worker.evaluate(() => chrome.storage.local.set({ readyToMergeLabel: "" }));
+  await expect(mergeBanner.getByRole("heading")).toHaveText("Able to merge");
+  await worker.evaluate(() => chrome.storage.local.set({ readyToMergeLabel: "Ready to flip" }));
+  await expect(mergeBanner.getByRole("heading")).toHaveText("Ready to flip");
   await pr.evaluate(() => {
     const rail = document.getElementById("fractured-pr-sidebar-toggle-holder");
     const shortcut = document.querySelector("a#fractured-fix-ci");
@@ -199,7 +226,8 @@ try {
   await expect(pr.locator("h1 + #title-edit")).toHaveCount(1);
   await worker.evaluate(() => chrome.storage.local.set({ fixCiEnabled: false }));
   await expect(fixCi).toHaveCount(0);
-  await expect(pr.locator("#fixture-pr-menu, #bell-wrapper button")).toHaveCount(2);
+  await expect(sidebarToggle).toBeVisible();
+  await expect(pr.locator("#bell-wrapper button")).toHaveCount(1);
   await worker.evaluate(() => chrome.storage.local.set({ fixCiEnabled: true }));
   await expect(topOrder).toHaveCount(1);
   await pr.evaluate(() => {

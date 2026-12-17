@@ -2,14 +2,14 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { refresh } = require('../features/pull-requests/ready-to-merge-label.js');
 
-function fixture({ description = 'All requirements are met - merge the pull request.', excluded = false } = {}) {
-  const node = { nodeType: 3, nodeValue: ' Ready to merge ', isConnected: true };
+function fixture({ description = 'All requirements are met - merge the pull request.', excluded = false, recommended = false, original = 'Ready to merge' } = {}) {
+  const node = { nodeType: 3, nodeValue: ' ' + original + ' ', isConnected: true };
   const parent = { textContent: description, parentElement: null, matches: () => false };
   const heading = {
     get textContent() { return node.nodeValue; },
     parentElement: parent,
     childNodes: [node],
-    closest: () => excluded,
+    closest: selector => selector.startsWith('button') ? excluded : recommended,
   };
   node.parentElement = heading;
   const document = { querySelectorAll: () => [heading] };
@@ -48,4 +48,12 @@ test('restores stale overrides when readiness disappears and preserves host upda
   f.node.nodeValue = 'Merge blocked';
   refresh(f.document, path, '', f.replacements);
   assert.equal(f.node.nodeValue, 'Merge blocked');
+});
+
+test('customizes Able to merge and blank restores the exact native text', () => {
+  const f = fixture({ original: 'Able to merge', recommended: true, description: 'Some non-required checks are failing' });
+  refresh(f.document, path, 'Ready to flip', f.replacements);
+  assert.equal(f.node.nodeValue, ' Ready to flip ');
+  refresh(f.document, path, '', f.replacements);
+  assert.equal(f.node.nodeValue, ' Able to merge ');
 });

@@ -10,8 +10,9 @@
   const WIDTH_ATTR = 'data-fractured-pr-sidebar-width';
   const STYLE_ID = 'fractured-pr-sidebar-toggle-style';
   const HOLDER_ID = 'fractured-pr-sidebar-toggle-holder';
-  const SIDEBARS = '#partial-discussion-sidebar, [data-testid="pr-sidebar"], .discussion-sidebar, [data-testid="issue-viewer-sidebar"], #overview-status-and-details';
-  const CONTENT = '.Layout-main, [data-testid="issue-viewer-main"], #discussion_bucket, .discussion-timeline, [data-component="SplitPageLayout.Content"]';
+  const SIDEBARS = '#partial-discussion-sidebar, [data-testid="pr-sidebar"], .discussion-sidebar, [data-testid="issue-viewer-sidebar"], #overview-status-and-details, [aria-label="Status and details"], [aria-labelledby~="overview-status-and-details"]';
+  const PANE = '[data-component="PageLayout.Pane"], [data-component="SplitPageLayout.Pane"], [data-component="SplitPageLayout.Sidebar"], [class*="prc-PageLayout-Pane-"]';
+  const CONTENT = '.Layout-main, [data-testid="issue-viewer-main"], #discussion_bucket, .discussion-timeline, [data-component="SplitPageLayout.Content"], [data-component="PageLayout.Content"], [class*="prc-PageLayout-Content-"], [data-telemetry-action="pull_requests.conversation.region"]';
   const CONVERSATION = '[data-telemetry-action="pull_requests.conversation.region"]';
   const CHECKS_CARD = `${CONVERSATION} > [class*="CondensedForYouContainer__"]`;
   const INLINE_ROW = `${CONVERSATION}:has(> #${HOLDER_ID})`;
@@ -50,13 +51,22 @@
   }
 
   function findColumns() {
-    for (const sidebar of document.querySelectorAll(SIDEBARS)) {
+    const sidebars = new Set(document.querySelectorAll(SIDEBARS));
+    for (const heading of document.querySelectorAll('h2, h3, [role="heading"]')) {
+      if (heading.textContent.trim() !== 'Status and details') continue;
+      const pane = heading.closest(PANE);
+      if (pane) sidebars.add(pane);
+    }
+    for (const sidebar of sidebars) {
       if (!sidebar.isConnected) continue;
-      let column = sidebar.closest('.Layout-sidebar') || sidebar;
+      let column = sidebar.closest('.Layout-sidebar')
+        || sidebar.closest(PANE)
+        || sidebar;
       let layout = column.parentElement;
       // Follow GitHub's legacy Layout grid and newer wrapping flex containers.
       while (layout && layout !== document.body) {
-        const main = layout.querySelector(CONTENT);
+        const found = layout.querySelector(CONTENT);
+        const main = found?.closest('[data-component="PageLayout.Content"], [data-component="SplitPageLayout.Content"], [class*="prc-PageLayout-Content-"]') || found;
         if (main && !column.contains(main) && !main.contains(column)) {
           // Hide the entire grid/flex child, not only an inner sidebar widget.
           while (column.parentElement && column.parentElement !== layout) {
