@@ -1,0 +1,18 @@
+html[data-fractured-inbox-filter-pending] .js-notifications-list :is(
+  .notifications-list-item,
+  li[data-notification-id],
+  [data-testid="notification-row"],
+  [data-testid="notification-list-item"]
+) {
+  visibility: hidden !important;
+  pointer-events: none !important;
+}
+
+.fractured-inbox-filter-status {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  clip-path: inset(50%);
+  overflow: hidden;
+  white-space: nowrap;
+}
