@@ -113,47 +113,41 @@
     return before.length === after.length && before.every((value, i) => value === after[i]);
   }
 
-  function fileInputFor(editor) {
-    const form = editor.closest('form, [role="dialog"]');
-    const local = form || editor.parentElement;
-    if (!local) return null;
-    const choices = [...local.querySelectorAll('input[type="file"]')]
-      .filter(input => !input.classList.contains('fractured-rounded-image-picker'));
-    return choices.find(input => input.closest('file-attachment, [data-upload-policy]'))
-      || choices.find(input => /image|png|jpeg|gif|\*/i.test(input.accept || ''))
-      || choices[0] || null;
-  }
-
   function beginNativeUpload(editor, file) {
     const transfer = new DataTransfer();
     transfer.items.add(file);
-    const input = fileInputFor(editor);
-    // Prefer GitHub's own file-attachment control. The synthetic paste fallback
-    // is useful on editor layouts whose native input is not exposed.
-    if (input) {
-      input.files = transfer.files;
-      input.dispatchEvent(new Event('change', { bubbles: true }));
-    } else {
-      const paste = new Event('paste', { bubbles: true, cancelable: true });
-      Object.defineProperty(paste, 'clipboardData', { value: transfer });
-      editor.dispatchEvent(paste);
+    const wrapper = editor.closest('file-attachment');
+    const inputs = wrapper ? [...wrapper.querySelectorAll('input[type="file"]')]
+      .filter(input => !input.disabled && input.closest('file-attachment') === wrapper) : [];
+    if (inputs.length === 1) {
+      // The classic editor exposes an attachment input belonging to this field.
+      inputs[0].files = transfer.files;
+      inputs[0].dispatchEvent(new Event('change', { bubbles: true }));
+      return;
     }
+    // GitHub's newer Markdown editor accepts file drops on the textarea. Its
+    // picker can be elsewhere in the form, or not exist until the button is
+    // pressed. Don't route files through an unrelated input.
+    editor.dispatchEvent(new DragEvent('drop', {
+      bubbles: true, cancelable: true, composed: true, dataTransfer: transfer,
+    }));
   }
 
-  function newAttachment(body, before) {
+  function newAttachment(body, before, filename) {
     // GitHub can return Markdown or an HTML image with native dimensions.
-    const regex = /!?\[[^\]\r\n]*\]\((https:\/\/[^\s)]+)\)|<img\b(?:[^"'<>]|"[^"]*"|'[^']*')*>/gi;
+    const regex = /!?\[([^\]\r\n]*)\]\((https:\/\/[^\s)]+)\)|<img\b(?:[^"'<>]|"[^"]*"|'[^']*')*>/gi;
+    const attachments = [];
     for (const match of body.matchAll(regex)) {
-      let url = match[1];
+      let [, alt, url] = match;
       if (!url) {
         const attributes = match[0].slice(4, -1).matchAll(
           /([^\s=<>/'"]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+)))?/g,
         );
         for (const attribute of attributes) {
-          if (attribute[1].toLowerCase() === 'src') {
-            url = attribute[2] ?? attribute[3] ?? attribute[4];
-            break;
-          }
+          const name = attribute[1].toLowerCase();
+          const value = attribute[2] ?? attribute[3] ?? attribute[4];
+          if (name === 'src' && url === undefined) url = value;
+          if (name === 'alt' && alt === undefined) alt = value;
         }
       }
       if (!url) continue;
@@ -161,12 +155,30 @@
         /^https:\/\/github\.com\/user-attachments\/assets\//.test(url)
         || /^https:\/\/user-images\.githubusercontent\.com\//.test(url)
         || /^https:\/\/github\.com\/[^/]+\/[^/]+\/(?:assets|files)\//.test(url)
-      )) return { markup: match[0], url };
+      )) attachments.push({ markup: match[0], url, alt: alt?.trim() || '', index: match.index });
+    }
+
+    // GitHub's React editor uses the file's basename for the uploaded image.
+    // Prefer that identity, so a concurrently inserted attachment is not moved.
+    const base = filename.replace(/\.[^.]+$/, '');
+    const named = attachments.filter(({ alt }) => alt === filename || alt === base);
+    if (named.length) return named.length === 1 ? named[0] : null;
+
+    // Older editors may return no alt or a generic "Image". Accept that only
+    // when it is the sole addition at the exact place we started the upload.
+    if (attachments.length !== 1) return null;
+    const [attachment] = attachments;
+    const { alt, index, markup } = attachment;
+    if (!alt || /^image$/i.test(alt)) {
+      if (index >= before.length && body.startsWith(before)
+        && !body.slice(before.length, index).trim() && !body.slice(index + markup.length).trim()) {
+        return attachment;
+      }
     }
     return null;
   }
 
-  function waitForUpload(editor, before, token) {
+  function waitForUpload(editor, before, token, filename) {
     return new Promise((resolve, reject) => {
       const started = Date.now();
       function check() {
@@ -174,7 +186,7 @@
         if (!editor.value.includes(token)) {
           return reject(new Error('The image placeholder was edited during upload.'));
         }
-        const added = newAttachment(editor.value, before);
+        const added = newAttachment(editor.value, before, filename);
         if (added) return resolve(added);
         if (Date.now() - started > UPLOAD_TIMEOUT_MS) {
           return reject(new Error('GitHub did not return an image attachment URL. The image remains pending.'));
@@ -198,16 +210,20 @@
         editor.focus();
         editor.setSelectionRange?.(before.length, before.length);
         beginNativeUpload(editor, item.file);
-        const { markup, url } = await waitForUpload(editor, before, item.token);
+        const { markup, url, index } = await waitForUpload(editor, before, item.token, item.file.name);
         const current = editor.value;
-        if (!current.includes(markup) || !current.includes(item.token)) {
+        if (!current.startsWith(markup, index) || !current.includes(item.token)) {
           throw new Error('The draft changed unexpectedly during image upload.');
         }
         // Remove GitHub's appended link and replace our *original* placeholder,
         // leaving one inline Markdown image at the author's chosen position.
-        const finalText = current.replace(markup, '').replace(
-          item.token, `![${item.alt}](${url})`,
-        );
+        const from = current.slice(0, index);
+        const after = current.slice(index + markup.length);
+        // If the native editor only appended the upload with blank separators,
+        // use the exact original body. Otherwise retain concurrent draft edits.
+        const body = from.startsWith(before) && !from.slice(before.length).trim() && !after.trim()
+          ? before : from + after;
+        const finalText = body.replace(item.token, () => `![${item.alt}](${url})`);
         setValue(editor, finalText);
         entries.delete(id);
         uploaded += 1;
