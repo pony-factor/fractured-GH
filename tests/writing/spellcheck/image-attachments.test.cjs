@@ -8,14 +8,20 @@ const source = fs.readFileSync(
   path.join(__dirname, '../../../features/writing/spellcheck/image-attachments.js'), 'utf8',
 );
 
-function setup({ uploadMarkup = '![native](https://github.com/user-attachments/assets/uploaded-once)' } = {}) {
+function setup({
+  uploadMarkup = '![Screenshot-rounded](https://github.com/user-attachments/assets/uploaded-once)',
+  classic = true,
+  failFast = false,
+} = {}) {
   const drawing = [];
   const alerts = [];
   let uploadCount = 0;
+  const dropEvents = [];
   let id = 0;
+  let time = 0;
 
   class MockEvent {
-    constructor(type, options) { this.type = type; this.options = options; }
+    constructor(type, options) { this.type = type; Object.assign(this, options); }
   }
   class MockTextarea {
     constructor() {
@@ -32,8 +38,13 @@ function setup({ uploadMarkup = '![native](https://github.com/user-attachments/a
       this.selectionStart = start;
       this.selectionEnd = end;
     }
-    dispatchEvent() {}
-    closest() { return form; }
+    dispatchEvent(event) {
+      if (event.type !== 'drop') return;
+      dropEvents.push(event);
+      uploadCount += 1;
+      this.value += '\n' + uploadMarkup;
+    }
+    closest(selector) { return selector === 'file-attachment' ? (classic ? wrapper : null) : form; }
   }
   class MockFile {
     constructor(bits, name, options) {
@@ -54,12 +65,13 @@ function setup({ uploadMarkup = '![native](https://github.com/user-attachments/a
     classList: { contains: () => false },
     accept: 'image/*',
     files: [],
-    closest: () => true,
+    closest: () => wrapper,
     dispatchEvent() {
       uploadCount += 1;
       editor.value += '\n' + uploadMarkup;
     },
   };
+  const wrapper = { querySelectorAll: () => [nativeInput] };
   const form = { querySelectorAll: () => [nativeInput] };
   const context = {
     beginPath() {},
@@ -79,8 +91,10 @@ function setup({ uploadMarkup = '![native](https://github.com/user-attachments/a
     File: MockFile,
     DataTransfer: MockDataTransfer,
     Event: MockEvent,
+    DragEvent: MockEvent,
     InputEvent: MockEvent,
     setTimeout,
+    Date: failFast ? { now: () => (time += 45001) } : Date,
     createImageBitmap: async () => ({ width: 400, height: 200, close() {} }),
     crypto: { randomUUID: () => `test-${++id}` },
     document: { createElement: () => canvas },
@@ -90,7 +104,7 @@ function setup({ uploadMarkup = '![native](https://github.com/user-attachments/a
   vm.runInNewContext(source, sandbox);
   return {
     api: sandbox.fracturedSpellcheckImages,
-    editor, nativeInput, drawing, alerts, canvas,
+    editor, nativeInput, drawing, alerts, canvas, dropEvents,
     get uploadCount() { return uploadCount; },
   };
 }
@@ -130,9 +144,55 @@ test('uploads only after spellcheck and leaves exactly one final inline URL', as
   assert.match(app.nativeInput.files[0].name, /-rounded\.png$/);
 });
 
+test('drops a rounded PNG in the React editor without targeting a neighboring picker', async () => {
+  const app = setup({ classic: false });
+  app.editor.value = 'Before. After.';
+  app.editor.setSelectionRange(7, 7);
+  await app.api.add(app.editor, { name: 'Screenshot.jpg', type: 'image/jpeg' });
+  assert.equal(await app.api.finalize(app.editor), 1);
+  assert.equal(app.uploadCount, 1);
+  assert.equal(app.nativeInput.files.length, 0);
+  const [drop] = app.dropEvents;
+  assert.equal(drop.bubbles, true);
+  assert.equal(drop.cancelable, true);
+  assert.equal(drop.composed, true);
+  assert.equal(drop.dataTransfer.files[0].type, 'image/png');
+  assert.equal(app.editor.value,
+    'Before.![Screenshot](https://github.com/user-attachments/assets/uploaded-once) After.');
+});
+
+test('keeps a concurrent attachment and replaces only the rounded file’s placeholder', async () => {
+  const other = '<img alt="unrelated" src="https://github.com/user-attachments/assets/other">';
+  const uploaded = '<img alt="Screenshot-rounded" src="https://github.com/user-attachments/assets/ours">';
+  const app = setup({ classic: false, uploadMarkup: other + '\n' + uploaded });
+  await app.api.add(app.editor, { name: 'Screenshot.jpg', type: 'image/jpeg' });
+  assert.equal(await app.api.finalize(app.editor), 1);
+  assert.ok(app.editor.value.includes(other));
+  assert.ok(app.editor.value.includes('![Screenshot](https://github.com/user-attachments/assets/ours)'));
+  assert.doesNotMatch(app.editor.value, /alt="Screenshot-rounded"/);
+});
+
+test('does not replace the placeholder from a link with an unmatched filename', async () => {
+  const other = '![unrelated](https://github.com/user-attachments/assets/other)';
+  const app = setup({ classic: false, uploadMarkup: other, failFast: true });
+  const token = await app.api.add(app.editor, { name: 'Screenshot.jpg', type: 'image/jpeg' });
+  await assert.rejects(app.api.finalize(app.editor), /image remains pending/);
+  assert.ok(app.editor.value.includes(other));
+  assert.ok(app.editor.value.includes(token));
+  assert.equal(app.api.snapshotPending(app.editor).length, 1);
+});
+
+test('accepts one generic GitHub image added at the expected position', async () => {
+  const app = setup({ classic: false, uploadMarkup: '![Image](https://github.com/user-attachments/assets/ours)' });
+  await app.api.add(app.editor, { name: 'Before-$&.jpg', type: 'image/jpeg' });
+  assert.equal(await app.api.finalize(app.editor), 1);
+  assert.match(app.editor.value, /Before-\$&.*assets\/ours/);
+  assert.equal(app.api.hasUnresolved(app.editor), false);
+});
+
 for (const uploadMarkup of [
   '<img width="1862" height="1033" alt="Screenshot-rounded" src="https://github.com/user-attachments/assets/uploaded-once" />',
-  "<IMG alt='Screenshot > rounded' SRC='https://github.com/user-attachments/assets/uploaded-once'>",
+  "<IMG title='Screenshot > rounded' alt='Screenshot-rounded' SRC='https://github.com/user-attachments/assets/uploaded-once'>",
   '<img src=https://github.com/user-attachments/assets/uploaded-once width=1862>',
 ]) {
   test(`finalizes native HTML upload: ${uploadMarkup}`, async () => {
@@ -143,7 +203,7 @@ for (const uploadMarkup of [
     await app.api.add(app.editor, { name: 'Screenshot.jpg', type: 'image/jpeg' });
 
     assert.equal(await app.api.finalize(app.editor), 1);
-    assert.equal(app.editor.value, existing + 'Before.![Screenshot](https://github.com/user-attachments/assets/uploaded-once) After.\n');
+    assert.equal(app.editor.value, existing + 'Before.![Screenshot](https://github.com/user-attachments/assets/uploaded-once) After.');
     assert.equal(app.api.hasUnresolved(app.editor), false);
     assert.equal(await app.api.finalize(app.editor), 0);
     assert.equal(app.uploadCount, 1);

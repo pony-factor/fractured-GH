@@ -17,6 +17,8 @@ try {
     args: [
       `--disable-extensions-except=${extensionPath}`,
       `--load-extension=${extensionPath}`,
+      "--no-proxy-server",
+      "--host-resolver-rules=MAP chatgpt.com ~NOTFOUND",
     ],
   });
 
@@ -283,12 +285,159 @@ try {
   await expect(method).toHaveValue("rebase");
   await pr.close();
 
+  // GitHub documents file drops on the Markdown field. Exercise that event
+  // across the extension/page boundary without sending files to a service.
+  const draft = await context.newPage();
+  const compareUrl = "https://github.com/fractured-ci/example/compare/main...example?expand=1";
+  const attachmentUrl = "https://github.com/user-attachments/assets/fixture-first";
+  const secondUrl = "https://github.com/user-attachments/assets/fixture-second";
+  await context.route("https://chatgpt.com/**", route => route.fulfill({
+    contentType: "text/html",
+    body: "<!doctype html><title>Offline spellcheck fixture</title>",
+  }));
+  await draft.route(compareUrl, route => route.fulfill({
+    contentType: "text/html",
+    body: String.raw`<!doctype html><html><body><main style="width:400px"><h1>Open a pull request</h1>
+      <form id="compare">
+        <input name="pull_request[title]" value="Show the screenshots">
+        <div role="tablist" aria-label="Add a comment">
+          <button type="button" role="tab" aria-selected="true">Write</button>
+          <button type="button" role="tab" aria-selected="false">Preview</button>
+        </div>
+        <div role="tabpanel" aria-label="Write">
+          <textarea name="pull_request[body]" aria-label="Comment">Before:&#10;&#10;After:&#10;</textarea>
+          <button type="button">Paste, drop, or click to add files</button>
+        </div>
+        <input id="unrelated-picker" type="file" accept="image/*" hidden>
+        <div><button type="submit">Create pull request</button></div>
+      </form>
+      <script>
+        const field = document.querySelector("textarea");
+        const form = document.getElementById("compare");
+        form.addEventListener("submit", event => {
+          event.preventDefault();
+          form.dataset.submitted = "true";
+        });
+        document.getElementById("unrelated-picker").addEventListener("change", () => {
+          form.dataset.wrongPicker = "true";
+        });
+        const urls = [${JSON.stringify(attachmentUrl)}, ${JSON.stringify(secondUrl)}];
+        field.addEventListener("drop", async event => {
+          if (!(event instanceof DragEvent)) return;
+          const [file] = event.dataTransfer.files;
+          if (file?.type !== "image/png" || !file.name.endsWith("-rounded.png")) return;
+          event.preventDefault();
+          const index = Number(form.dataset.uploads || 0);
+          form.dataset.uploads = index + 1;
+          const bitmap = await createImageBitmap(file);
+          if (bitmap.width !== 400 || bitmap.height !== 200) throw Error("PNG dimensions changed");
+          bitmap.close();
+          field.value += '\n\n<img width="400" height="200" alt="' + file.name.replace(/\.png$/, '') + '" src="' + urls[index] + '">\n';
+          field.dispatchEvent(new Event("input", { bubbles: true }));
+        });
+      </script>
+    </main></body></html>`,
+  }));
+  await draft.goto(compareUrl);
+  const body = draft.getByRole("textbox", { name: "Comment" });
+  const testPng = Buffer.from(await draft.evaluate(() => {
+    const canvas = document.createElement("canvas");
+    canvas.width = 400;
+    canvas.height = 200;
+    const ctx = canvas.getContext("2d");
+    ctx.fillStyle = "#2752a3";
+    ctx.fillRect(0, 0, 400, 200);
+    return canvas.toDataURL("image/png").split(",")[1];
+  }), "base64");
+  const crop = draft.getByRole("button", { name: "Add rounded image (upload after spellcheck)" });
+  for (const [name, position] of [["before", 9], ["after", null]]) {
+    await body.evaluate((field, offset) => {
+      field.focus();
+      const target = offset ?? field.value.length;
+      field.setSelectionRange(target, target);
+    }, position);
+    await crop.click();
+    await draft.locator(".fractured-rounded-image-picker").setInputFiles({
+      name: name + ".png", mimeType: "image/png", buffer: testPng,
+    });
+    await expect(draft.getByRole("dialog", { name: "Add image" })).toHaveCount(0);
+  }
+  await expect(body).toHaveValue(/!\[before\]\(fractured-pending-image:[^)]+\).*?!\[after\]\(fractured-pending-image:[^)]+\)/s);
+  await expect(draft.locator("#compare")).not.toHaveAttribute("data-uploads", /./);
+  const openedSpellcheck = context.waitForEvent("page");
+  await draft.getByRole("button", { name: "Spellcheck title and body; generate a title if blank" }).click();
+  await (await openedSpellcheck).close();
+  await worker.evaluate(async () => {
+    const key = "fracturedSpellcheckJobV1";
+    const job = (await chrome.storage.local.get(key))[key];
+    await chrome.storage.local.set({ [key]: { ...job, status: "complete", result: job.original } });
+  });
+  await expect(body).toHaveValue(`Before:\n\n![before](${attachmentUrl})After:\n![after](${secondUrl})`);
+  await expect(draft.locator("#compare")).toHaveAttribute("data-uploads", "2");
+  await expect(draft.locator("#compare")).not.toHaveAttribute("data-wrong-picker", "true");
+  await expect(draft.locator("#compare")).not.toHaveAttribute("data-submitted", "true");
+  await draft.close();
+
+  // Decode the actual staged PNG in Chromium instead of mocking canvas output.
+  const imageDraft = await context.newPage();
+  await imageDraft.setContent('<textarea>Before screenshots:</textarea>');
+  await imageDraft.addScriptTag({
+    path: join(extensionPath, "features", "writing", "spellcheck", "image-attachments.js"),
+  });
+  const image = await imageDraft.evaluate(async () => {
+    const width = 1855;
+    const height = 785;
+    const canvas = document.createElement("canvas");
+    canvas.width = width;
+    canvas.height = height;
+    const drawing = canvas.getContext("2d");
+    drawing.fillStyle = "#edf2f8";
+    drawing.fillRect(0, 0, width, height);
+    const original = await new Promise(resolve => canvas.toBlob(resolve, "image/png"));
+
+    const editor = document.querySelector("textarea");
+    editor.setSelectionRange(editor.value.length, editor.value.length);
+    const token = await globalThis.fracturedSpellcheckImages.add(
+      editor, new File([original], "Screenshot.png", { type: "image/png" }),
+    );
+    const [{ item: { file } }] = globalThis.fracturedSpellcheckImages.snapshotPending(editor);
+    const bitmap = await createImageBitmap(file);
+    try {
+      function sample(w, h) {
+        canvas.width = w;
+        canvas.height = h;
+        drawing.drawImage(bitmap, 0, 0, w, h);
+        return [[0, 0], [w - 1, 0], [0, h - 1], [w - 1, h - 1], [w >> 1, 0], [w >> 1, h >> 1]]
+          .map(([x, y]) => drawing.getImageData(x, y, 1, 1).data[3]);
+      }
+      return {
+        draft: editor.value,
+        token,
+        mime: file.type,
+        width: bitmap.width,
+        height: bitmap.height,
+        naturalAlpha: sample(bitmap.width, bitmap.height),
+        renderedAlpha: sample(800, 339),
+      };
+    } finally {
+      bitmap.close();
+    }
+  });
+  assert.match(image.token, /^!\[Screenshot\]\(fractured-pending-image:[\w-]+\)$/);
+  assert.equal(image.draft, "Before screenshots:" + image.token);
+  assert.equal(image.mime, "image/png");
+  assert.equal(image.width, 1855);
+  assert.equal(image.height, 785);
+  assert.deepEqual(image.naturalAlpha, [0, 0, 0, 0, 255, 255]);
+  assert.deepEqual(image.renderedAlpha, image.naturalAlpha);
+  await imageDraft.close();
+
   await options.close();
   const openedOptions = context.waitForEvent("page");
   await popup.getByRole("button", { name: "Full settings" }).click();
   await expect(await openedOptions).toHaveURL(`chrome-extension://${extensionId}/options.html`);
   assert.deepEqual(pageErrors, [], "Extension pages and content scripts must not throw");
-  console.log("Chromium verified default inbox hiding, the eight-hour window and expiry, Busy status, and settings persistence.");
+  console.log("Chromium verified default inbox hiding, the eight-hour window and expiry, Busy status, settings persistence, and native PR draft image drops.");
 } finally {
   await context?.close();
   rmSync(profilePath, { recursive: true, force: true });
