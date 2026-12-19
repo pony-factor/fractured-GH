@@ -3,9 +3,10 @@
 
   const DIALOG_ID = 'fractured-spellcheck-submit-warning';
   const STYLE_ID = 'fractured-spellcheck-submit-warning-styles';
-  const reviewedDrafts = new WeakMap();
+  const reviewedDrafts = new WeakSet();
   const approvedDrafts = new WeakMap();
   const boundControls = new WeakMap();
+  const scopeControls = new WeakMap();
   const launching = new WeakSet();
   let ludicrousMode = false;
 
@@ -23,7 +24,7 @@
   }
 
   function markChecked(fields) {
-    reviewedDrafts.set(fields.body, snapshot(fields));
+    reviewedDrafts.add(fields.body);
     approvedDrafts.delete(fields.body);
   }
 
@@ -128,12 +129,9 @@
       return true;
     }
 
-    const current = snapshot(fields);
-    // Keep the normal one-warning behavior, but automatic spellchecking
-    // must review the current text, not an earlier version of this editor.
-    if (reviewedDrafts.has(fields.body)
-      && (!ludicrousMode || reviewedDrafts.get(fields.body) === current)) return false;
+    if (reviewedDrafts.has(fields.body)) return false;
 
+    const current = snapshot(fields);
     if (approvedDrafts.get(fields.body) === current) {
       if (event.type === 'submit') {
         // Other controls in the same form can have their own capture listeners.
@@ -164,10 +162,14 @@
     submitControl.addEventListener('click', (event) => {
       intercept(event, fields, submitControl, spellcheckControl);
     }, true);
-    scope?.addEventListener('submit', (event) => {
-      if (!event.submitter || event.submitter === submitControl) {
-        intercept(event, fields, submitControl, spellcheckControl);
-      }
+    if (!scope) return;
+    const previousControl = scopeControls.get(scope);
+    scopeControls.set(scope, submitControl);
+    if (previousControl) return;
+    scope.addEventListener('submit', (event) => {
+      const control = event.submitter || scopeControls.get(scope);
+      const binding = control && boundControls.get(control);
+      if (binding) intercept(event, binding.fields, control, binding.spellcheckControl);
     }, true);
   }
 

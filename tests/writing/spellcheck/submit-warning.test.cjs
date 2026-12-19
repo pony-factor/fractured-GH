@@ -261,29 +261,15 @@ test('commit dialogs only intercept unchecked messages in Ludicrous Mode', () =>
   assert.equal(automatic.submit.submissions, 0);
 });
 
-test('Ludicrous Mode rechecks an edited comment before allowing it to post', () => {
+test('Ludicrous Mode checks a fresh comment once and allows later edits', () => {
   const app = setup({ ludicrousMode: true, kind: 'comment' });
-  const confirmation = app.sandbox.fracturedSpellcheckSubmitConfirmation;
-  confirmation.markChecked(app.fields);
-  app.fields.body.value = 'New commment text';
-  const click = app.event('click', { closest: () => app.submit });
-  assert.equal(app.documentEvent(click).defaultPrevented, true);
+  const click = () => app.documentEvent(app.event('click', { closest: () => app.submit }));
+  assert.equal(click().defaultPrevented, true);
   assert.equal(app.spellcheck.clicks, 1);
   assert.equal(app.submit.submissions, 0);
-  assert.equal(app.state.dialog, null);
-
-  app.fields.body.value = 'New comment text';
-  confirmation.markChecked(app.fields);
-  app.submit.click();
-  assert.equal(app.submit.submissions, 1);
-  assert.equal(app.spellcheck.clicks, 1);
-});
-
-test('Ludicrous Mode checks an edited comment again for keyboard submit', () => {
-  const app = setup({ ludicrousMode: true, kind: 'comment' });
   app.sandbox.fracturedSpellcheckSubmitConfirmation.markChecked(app.fields);
-  app.fields.body.value = 'Changed since the last check';
-  assert.equal(app.shortcut().defaultPrevented, true);
+  app.fields.body.value = 'Reviewed and edited comment';
+  assert.equal(click().defaultPrevented, false);
+  assert.equal(app.shortcut().defaultPrevented, false);
   assert.equal(app.spellcheck.clicks, 1);
-  assert.equal(app.submit.submissions, 0);
 });

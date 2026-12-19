@@ -457,10 +457,37 @@
       || `${Date.now()}-${Math.random().toString(16).slice(2)}`;
   }
 
+  function spellcheckPanelAnchor(editor) {
+    const boundary = editor.closest?.(EDITOR_SCOPE);
+    let anchor = editor;
+    let safeAnchor = null;
+    // The native textarea may sit in a horizontal, inline wrapper. Prefer
+    // the entire Markdown editor, including its Write/Preview toolbar.
+    for (let depth = 0; depth < 12 && anchor.parentElement; depth += 1) {
+      const parent = anchor.parentElement;
+      if (parent === document.body || anchor === boundary) break;
+      const style = typeof getComputedStyle === 'function' ? getComputedStyle(parent) : null;
+      const horizontal = parent.tagName === 'SPAN' || parent.tagName === 'LABEL'
+        || style?.display?.startsWith('inline')
+        || (style?.display === 'flex' && !style.flexDirection?.startsWith('column'));
+      if (!horizontal && !safeAnchor) safeAnchor = anchor;
+      if (!horizontal) {
+        const labels = [...(anchor.querySelectorAll?.('[role="tab"], button') ?? [])]
+          .map(controlText);
+        if (labels.some((label) => /^Write$/i.test(label))
+          && labels.some((label) => /^Preview$/i.test(label))) return anchor;
+      }
+      if (parent === boundary) break;
+      anchor = parent;
+    }
+    return safeAnchor || editor;
+  }
+
   function sidebar(fallbackAnchor) {
     injectStyles();
     const editor = sidebarFields?.body;
-    const anchor = editor?.isConnected && editor.parentElement ? editor : fallbackAnchor;
+    const anchor = editor?.isConnected && editor.parentElement
+      ? spellcheckPanelAnchor(editor) : fallbackAnchor;
     const mount = (panel) => {
       if (anchor?.isConnected && anchor.parentElement) {
         // Keep the result with the exact composer that started the job,
@@ -1068,6 +1095,8 @@
     return attach;
   }
 
+  const enhancerControls = new WeakMap();
+
   function createEnhancer(control, scope, fields) {
     const button = document.createElement('button');
     button.type = 'button';
@@ -1081,7 +1110,9 @@
       ? 'Spellcheck this comment'
       : 'Spellcheck title and body; generate a title if blank';
     button.setAttribute('aria-label', button.title);
-    button.addEventListener('click', () => void launchSpellcheck(button, scope, control));
+    const mount = { control, body: fields.body };
+    enhancerControls.set(button, mount);
+    button.addEventListener('click', () => void launchSpellcheck(button, scope, mount.control));
     // Share the native button's row without moving the submit control.
     const actions = document.createElement('span');
     actions.className = 'fractured-spellcheck-actions';
@@ -1148,7 +1179,19 @@
       if (control.hasAttribute(BUTTON_BOUND) || !isSubmitControl(control)) continue;
       const scope = scopeFor(control);
       const fields = scope && fieldsFor(scope, control);
-      if (!fields || scope.querySelector(`.${BUTTON_CLASS}`)) continue;
+      if (!fields) continue;
+      const existing = scope.querySelector(`.${BUTTON_CLASS}`);
+      if (existing) {
+        const mount = enhancerControls.get(existing);
+        // GitHub can replace its Comment button when the editor becomes dirty,
+        // while leaving our adjacent controls and the draft itself in place.
+        if (fields.kind !== 'comment' || !mount || mount.body !== fields.body
+          || mount.control.isConnected) continue;
+        mount.control = control;
+        control.setAttribute(BUTTON_BOUND, 'true');
+        globalThis.fracturedSpellcheckSubmitConfirmation?.bind(control, fields, existing, scope);
+        continue;
+      }
       control.setAttribute(BUTTON_BOUND, 'true');
       createEnhancer(control, scope, fields);
     }
