@@ -457,10 +457,37 @@
       || `${Date.now()}-${Math.random().toString(16).slice(2)}`;
   }
 
+  function spellcheckPanelAnchor(editor) {
+    const boundary = editor.closest?.(EDITOR_SCOPE);
+    let anchor = editor;
+    let safeAnchor = null;
+    // The native textarea may sit in a horizontal, inline wrapper. Prefer
+    // the entire Markdown editor, including its Write/Preview toolbar.
+    for (let depth = 0; depth < 12 && anchor.parentElement; depth += 1) {
+      const parent = anchor.parentElement;
+      if (parent === document.body || anchor === boundary) break;
+      const style = typeof getComputedStyle === 'function' ? getComputedStyle(parent) : null;
+      const horizontal = parent.tagName === 'SPAN' || parent.tagName === 'LABEL'
+        || style?.display?.startsWith('inline')
+        || (style?.display === 'flex' && !style.flexDirection?.startsWith('column'));
+      if (!horizontal && !safeAnchor) safeAnchor = anchor;
+      if (!horizontal) {
+        const labels = [...(anchor.querySelectorAll?.('[role="tab"], button') ?? [])]
+          .map(controlText);
+        if (labels.some((label) => /^Write$/i.test(label))
+          && labels.some((label) => /^Preview$/i.test(label))) return anchor;
+      }
+      if (parent === boundary) break;
+      anchor = parent;
+    }
+    return safeAnchor || editor;
+  }
+
   function sidebar(fallbackAnchor) {
     injectStyles();
     const editor = sidebarFields?.body;
-    const anchor = editor?.isConnected && editor.parentElement ? editor : fallbackAnchor;
+    const anchor = editor?.isConnected && editor.parentElement
+      ? spellcheckPanelAnchor(editor) : fallbackAnchor;
     const mount = (panel) => {
       if (anchor?.isConnected && anchor.parentElement) {
         // Keep the result with the exact composer that started the job,

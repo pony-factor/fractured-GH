@@ -9,7 +9,7 @@ const source = fs.readFileSync(
 );
 const instrumented = source.replace(
   '  const observer = new MutationObserver(scheduleScan);',
-  '  globalThis.__testUndo = { showSidebar, undoSpellcheck, setSidebarFields: fields => { sidebarFields = fields; } };\n  const observer = new MutationObserver(scheduleScan);',
+  '  globalThis.__testUndo = { showSidebar, undoSpellcheck, spellcheckPanelAnchor, setSidebarFields: fields => { sidebarFields = fields; } };\n  const observer = new MutationObserver(scheduleScan);',
 );
 
 function setup({ confirm = false } = {}) {
@@ -169,4 +169,21 @@ test('mounts one spellcheck panel immediately before the originating editor', ()
   }
   assert.deepEqual(review.children, [reply]);
   assert.deepEqual(app.documentBody.children, []);
+});
+
+test('anchors above a complete Write and Preview editor, not inside its inline wrapper', () => {
+  const app = setup();
+  const node = (tagName, parentElement, labels = []) => ({
+    tagName, parentElement,
+    querySelectorAll: () => labels.map((textContent) => ({ textContent })),
+  });
+  const form = node('FORM', app.documentBody);
+  const writeBox = node('DIV', form, ['Write', 'Preview']);
+  const input = node('DIV', writeBox);
+  const wrapper = node('SPAN', input);
+  const editor = node('TEXTAREA', wrapper);
+  editor.closest = () => form;
+  assert.equal(app.api.spellcheckPanelAnchor(editor), writeBox);
+  writeBox.querySelectorAll = () => [];
+  assert.equal(app.api.spellcheckPanelAnchor(editor), wrapper);
 });
