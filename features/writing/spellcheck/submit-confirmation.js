@@ -3,7 +3,7 @@
 
   const DIALOG_ID = 'fractured-spellcheck-submit-warning';
   const STYLE_ID = 'fractured-spellcheck-submit-warning-styles';
-  const reviewedDrafts = new WeakSet();
+  const reviewedDrafts = new WeakMap();
   const approvedDrafts = new WeakMap();
   const boundControls = new WeakMap();
   const launching = new WeakSet();
@@ -23,7 +23,7 @@
   }
 
   function markChecked(fields) {
-    reviewedDrafts.add(fields.body);
+    reviewedDrafts.set(fields.body, snapshot(fields));
     approvedDrafts.delete(fields.body);
   }
 
@@ -128,9 +128,12 @@
       return true;
     }
 
-    if (reviewedDrafts.has(fields.body)) return false;
-
     const current = snapshot(fields);
+    // Keep the normal one-warning behavior, but automatic spellchecking
+    // must review the current text, not an earlier version of this editor.
+    if (reviewedDrafts.has(fields.body)
+      && (!ludicrousMode || reviewedDrafts.get(fields.body) === current)) return false;
+
     if (approvedDrafts.get(fields.body) === current) {
       if (event.type === 'submit') {
         // Other controls in the same form can have their own capture listeners.
