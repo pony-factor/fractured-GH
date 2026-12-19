@@ -12,6 +12,7 @@ function harness(initiallyEnabled, initialStorageError = null, initialRuntimeErr
   let setting = initiallyEnabled;
   let repositoryNwo = 'pony-factor/fractured-GH';
   let storageListener;
+  let breadcrumbs = [];
   let storageError = initialStorageError;
   let runtimeError = initialRuntimeError;
   let observerCallback;
@@ -63,6 +64,9 @@ function harness(initiallyEnabled, initialStorageError = null, initialRuntimeErr
         return logo.hasAttribute('data-fractured-owner-logo')
           || logo.hasAttribute('data-fractured-brand-logo') ? logo : null;
       }
+      if (selector.includes('[data-component="Breadcrumbs"]')) {
+        return { querySelectorAll: () => breadcrumbs.map(href => ({ href })) };
+      }
       return selector.includes('a.AppHeader-logo') ? logo : null;
     },
     querySelectorAll() { return []; },
@@ -89,7 +93,7 @@ function harness(initiallyEnabled, initialStorageError = null, initialRuntimeErr
     removeEventListener(name) { documentListeners.delete(name); },
   };
   vm.runInNewContext(source, {
-    document, HTMLAnchorElement: Anchor, HTMLImageElement: Image,
+    document, URL, HTMLAnchorElement: Anchor, HTMLImageElement: Image,
     location,
     window: {
       location,
@@ -122,6 +126,7 @@ function harness(initiallyEnabled, initialStorageError = null, initialRuntimeErr
     failGetURL(error) { runtimeError = error; },
     failStorage(error) { storageError = error; },
     mutate() { observerCallback?.(); },
+    setBreadcrumbs(links) { breadcrumbs = links; observerCallback?.(); },
     lifecycle() {
       return { disconnected, listeners: documentListeners.size + windowListeners.size, storageReads, urlReads, queued: frames.length };
     },
@@ -443,4 +448,34 @@ test('does not suppress unrelated storage failures or permanently disable the fe
   feature.change(true);
   await feature.settle();
   assert.equal(feature.logo.getAttribute('href'), '/pony-factor');
+});
+
+test('uses the WhyDRS avatar on repo Pages settings without current repository metadata', async () => {
+  const feature = harness(true);
+  feature.navigate('/WhyDRS/Taking-Stock/settings/pages', 'turbo:load', '');
+  feature.setBreadcrumbs(['/WhyDRS', '/WhyDRS/Taking-Stock']);
+  await feature.settle();
+  assert.equal(feature.logo.getAttribute('href'), '/WhyDRS');
+  assert.equal(feature.logo.querySelector('[data-fractured-owner-avatar]')?.src,
+    'https://github.com/WhyDRS.png?size=64');
+});
+
+test('requires both current same-site breadcrumbs for the repository settings fallback', async () => {
+  const feature = harness(true);
+  feature.navigate('/WhyDRS/Taking-Stock/settings/pages');
+  for (const paths of [
+    ['/WhyDRS', '/WhyDRS/other'],
+    ['/WhyDRS', 'https://example.com/WhyDRS/Taking-Stock'],
+    ['/WhyDRS/Taking-Stock'],
+  ]) {
+    feature.setBreadcrumbs(paths);
+    await feature.settle();
+    assert.equal(feature.logo.hasAttribute('data-fractured-brand-logo'), true);
+  }
+  feature.setBreadcrumbs(['/WhyDRS', '/WhyDRS/Taking-Stock']);
+  await feature.settle();
+  assert.equal(feature.logo.getAttribute('href'), '/WhyDRS');
+  feature.navigate('/WhyDRS/Taking-Stock/arbitrary-path');
+  await feature.settle();
+  assert.equal(feature.logo.hasAttribute('data-fractured-brand-logo'), true);
 });
