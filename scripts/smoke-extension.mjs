@@ -378,6 +378,46 @@ try {
   await expect(draft.locator("#compare")).not.toHaveAttribute("data-submitted", "true");
   await draft.close();
 
+  // An in-flow panel must push the editor down and leave it editable while
+  // spellcheck is pending, including in a narrow PR review column.
+  for (const [path, titleName, bodyName, submitLabel, width] of [
+    ["issues/new", "issue[title]", "issue[body]", "Create issue", 750],
+    ["compare/main...inline", "pull_request[title]", "pull_request[body]", "Create pull request", 560],
+    ["pull/42/changes", null, "comment[body]", "Add single comment", 375],
+  ]) {
+    const compose = await context.newPage();
+    await compose.setViewportSize({ width, height: 800 });
+    const url = "https://github.com/fractured-ci/example/" + path;
+    await compose.route(url, route => route.fulfill({
+      contentType: "text/html",
+      body: `<!doctype html><form>
+        ${titleName ? `<input name="${titleName}" value="Draft title">` : ""}
+        <div><textarea name="${bodyName}" aria-label="Draft text" style="display:block; width:100%; box-sizing:border-box">Original draft</textarea></div>
+        <button type="submit">${submitLabel}</button>
+      </form>`,
+    }));
+    await compose.goto(url);
+    const editor = compose.getByRole("textbox", { name: "Draft text" });
+    const before = await editor.boundingBox();
+    const opened = context.waitForEvent("page");
+    await compose.locator(".fractured-spellcheck-enhancer").click();
+    await (await opened).close();
+    const panel = compose.locator("#fractured-spellcheck-sidebar");
+    await expect(panel).toBeVisible();
+    await expect(panel).toHaveCSS("position", "static");
+    assert.equal(await editor.evaluate(element => element.previousElementSibling?.id), "fractured-spellcheck-sidebar");
+    const [panelBox, editorBox] = await Promise.all([panel.boundingBox(), editor.boundingBox()]);
+    assert.ok(editorBox.y > before.y && panelBox.y + panelBox.height <= editorBox.y);
+    await editor.click();
+    await editor.press("End");
+    await editor.press("x");
+    await expect(editor).toHaveValue("Original draftx");
+    await panel.getByRole("button", { name: "Close spellcheck changes" }).click();
+    await expect(panel).toHaveCount(0);
+    await expect(editor).toHaveValue("Original draftx");
+    await compose.close();
+  }
+
   // Decode the actual staged PNG in Chromium instead of mocking canvas output.
   const imageDraft = await context.newPage();
   await imageDraft.setContent('<textarea>Before screenshots:</textarea>');

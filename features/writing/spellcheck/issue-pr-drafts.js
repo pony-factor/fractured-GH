@@ -124,15 +124,15 @@
         border: 1px solid var(--borderColor-default, #d0d7de);
         border-radius: 14px;
         box-sizing: border-box;
-        box-shadow: 0 8px 28px rgba(27,31,36,.18);
         color: var(--fgColor-default, #1f2328);
-        max-height: calc(100vh - 112px);
+        display: block;
+        flex: 0 0 auto;
+        grid-column: 1 / -1;
+        margin-block-end: 8px;
+        min-inline-size: 0;
+        max-inline-size: 100%;
         overflow: hidden;
-        position: fixed;
-        right: 16px;
-        top: 80px;
-        width: min(clamp(460px, 55vw, 860px), calc(100vw - 32px));
-        z-index: 100000;
+        width: 100%;
       }
       #${SIDEBAR_ID} .fractured-spellcheck-header {
         align-items: center;
@@ -153,7 +153,7 @@
         padding: 2px 5px;
       }
       #${SIDEBAR_ID} .fractured-spellcheck-content {
-        max-height: calc(100vh - 170px);
+        max-height: min(40vh, 24rem);
         overflow: auto;
         padding: 14px 16px 16px;
       }
@@ -240,17 +240,6 @@
       #${SIDEBAR_ID} .fractured-diff-meta { color: var(--fgColor-accent, #0969da); display: block; font-weight: 600; margin: 12px 0 6px; }
       #${SIDEBAR_ID} .fractured-spellcheck-apply {
         margin-bottom: 10px;
-      }
-      @media (max-width: 720px) {
-        #${SIDEBAR_ID} {
-          bottom: 12px;
-          left: 12px;
-          max-height: 70vh;
-          right: 12px;
-          top: auto;
-          width: auto;
-        }
-        #${SIDEBAR_ID} .fractured-spellcheck-content { max-height: calc(70vh - 60px); }
       }
     `;
     document.documentElement.append(style);
@@ -468,16 +457,23 @@
       || `${Date.now()}-${Math.random().toString(16).slice(2)}`;
   }
 
-  function sidebar() {
+  function sidebar(fallbackAnchor) {
     injectStyles();
-    const host = sidebarFields?.kind === 'commit'
-      ? commitDialog(sidebarFields.body)
-        || (isDeletePage() ? sidebarFields.body.closest('form') : null)
-        || document.body
-      : document.body;
+    const editor = sidebarFields?.body;
+    const anchor = editor?.isConnected && editor.parentElement ? editor : fallbackAnchor;
+    const mount = (panel) => {
+      if (anchor?.isConnected && anchor.parentElement) {
+        // Keep the result with the exact composer that started the job,
+        // including inline review replies and portaled commit dialogs.
+        if (anchor.previousElementSibling !== panel) anchor.before(panel);
+      } else if (!panel.isConnected) {
+        // An editor may have disappeared. Keep any status in normal flow.
+        document.body.append(panel);
+      }
+    };
     let aside = document.getElementById(SIDEBAR_ID);
     if (aside) {
-      if (aside.parentElement !== host) host.append(aside);
+      mount(aside);
       return aside;
     }
 
@@ -500,7 +496,7 @@
       setDiffWrap(wrapInput.checked);
       void chrome.storage.local.set({ [WRAP_KEY]: wrapDiffLines });
     });
-    host.append(aside);
+    mount(aside);
     return aside;
   }
 
@@ -700,9 +696,9 @@
     ))) dismissSidebar();
   }
 
-  function showSidebar({ status, diff = '', error = false, apply = null, undo = null }) {
+  function showSidebar({ status, diff = '', error = false, apply = null, undo = null, anchor = null }) {
     sidebarUrl = location.href;
-    const aside = sidebar();
+    const aside = sidebar(anchor);
     const content = aside.querySelector('.fractured-spellcheck-content');
     content.replaceChildren();
 
@@ -884,7 +880,8 @@
   async function launchSpellcheck(control, scope, submitControl) {
     const fields = await writableFieldsFor(scope, submitControl);
     if (!fields) {
-      showSidebar({ status: 'Switch to Write to spellcheck this draft.', error: true });
+      dismissSidebar();
+      showSidebar({ status: 'Switch to Write to spellcheck this draft.', error: true, anchor: control.parentElement });
       return;
     }
 
@@ -899,6 +896,8 @@
         && pendingSuggestion.trigger.isConnected ? pendingSuggestion.context : null)
       : null;
     if (fields.suggestion && !suggestion) {
+      dismissSidebar();
+      sidebarFields = fields;
       showSidebar({ status: 'Could not locate the selected suggestion diff. Reopen Apply suggestion and try again.', error: true });
       return;
     }
