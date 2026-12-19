@@ -144,7 +144,20 @@ function setup({
     getComputedStyle: () => ({ display: toolbarLayout, columnGap: '12px' }),
   });
 
-  return { enhancers, events, actions: form.actions, form, confirmationBindings };
+  function replaceCommentButton() {
+    const previous = controls[0];
+    const next = new Element('Comment');
+    next.form = form;
+    next.parentElement = form;
+    next.tagName = 'BUTTON';
+    previous.isConnected = false;
+    form.children[form.children.indexOf(previous)] = next;
+    controls[0] = next;
+    events.input();
+    return next;
+  }
+
+  return { enhancers, events, actions: form.actions, form, confirmationBindings, replaceCommentButton };
 }
 
 test('adds spellcheck to a newly composed PR conversation comment', () => {
@@ -153,6 +166,15 @@ test('adds spellcheck to a newly composed PR conversation comment', () => {
   assert.equal(app.enhancers[0].title, 'Spellcheck this comment');
   app.events['turbo:load']();
   assert.equal(app.enhancers.length, 1, 'navigation does not create duplicate buttons');
+});
+
+test('rebinds a replacement native Comment button without duplicating controls', () => {
+  const app = setup({ pathname: '/pony-factor/fractured-GH/pull/51' });
+  const button = app.replaceCommentButton();
+  assert.equal(button.getAttribute('data-fractured-spellcheck-bound'), 'true');
+  assert.equal(app.enhancers.length, 1);
+  assert.equal(app.confirmationBindings.length, 2);
+  assert.equal(app.confirmationBindings[0].body, app.confirmationBindings[1].body);
 });
 
 test('adds only Spellcheck Only to the file editor commit dialog', () => {

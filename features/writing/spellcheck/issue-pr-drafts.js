@@ -1068,6 +1068,8 @@
     return attach;
   }
 
+  const enhancerControls = new WeakMap();
+
   function createEnhancer(control, scope, fields) {
     const button = document.createElement('button');
     button.type = 'button';
@@ -1081,7 +1083,9 @@
       ? 'Spellcheck this comment'
       : 'Spellcheck title and body; generate a title if blank';
     button.setAttribute('aria-label', button.title);
-    button.addEventListener('click', () => void launchSpellcheck(button, scope, control));
+    const mount = { control, body: fields.body };
+    enhancerControls.set(button, mount);
+    button.addEventListener('click', () => void launchSpellcheck(button, scope, mount.control));
     // Share the native button's row without moving the submit control.
     const actions = document.createElement('span');
     actions.className = 'fractured-spellcheck-actions';
@@ -1148,7 +1152,19 @@
       if (control.hasAttribute(BUTTON_BOUND) || !isSubmitControl(control)) continue;
       const scope = scopeFor(control);
       const fields = scope && fieldsFor(scope, control);
-      if (!fields || scope.querySelector(`.${BUTTON_CLASS}`)) continue;
+      if (!fields) continue;
+      const existing = scope.querySelector(`.${BUTTON_CLASS}`);
+      if (existing) {
+        const mount = enhancerControls.get(existing);
+        // GitHub can replace its Comment button when the editor becomes dirty,
+        // while leaving our adjacent controls and the draft itself in place.
+        if (fields.kind !== 'comment' || !mount || mount.body !== fields.body
+          || mount.control.isConnected) continue;
+        mount.control = control;
+        control.setAttribute(BUTTON_BOUND, 'true');
+        globalThis.fracturedSpellcheckSubmitConfirmation?.bind(control, fields, existing, scope);
+        continue;
+      }
       control.setAttribute(BUTTON_BOUND, 'true');
       createEnhancer(control, scope, fields);
     }
