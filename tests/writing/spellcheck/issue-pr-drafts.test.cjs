@@ -363,9 +363,11 @@ test('adds vertical spacing without reflowing complex GitHub footers', () => {
   assert.match(source, /\.fractured-spellcheck-actions--stacked \{[^}]*margin-block-end: 8px;/s);
 });
 
-test('spellcheck results grow with available space but fit narrow viewports', () => {
-  assert.ok(source.includes('width: min(clamp(460px, 55vw, 860px), calc(100vw - 32px));'));
-  assert.match(source, /@media \(max-width: 720px\) \{[\s\S]*?width: auto;/);
+test('spellcheck results fit the editor width without floating above the page', () => {
+  const panelStyle = source.split('#${SIDEBAR_ID} {')[1]?.split('}')[0];
+  assert.match(panelStyle, /width: 100%;/);
+  assert.doesNotMatch(panelStyle, /position:|z-index:/);
+  assert.ok(source.includes('max-height: min(40vh, 24rem);'));
   assert.ok(source.includes('font-size: clamp(14px, 1.05vw, 16px);'));
   assert.ok(source.includes('font: clamp(13px, .94vw, 15px)/1.5'));
 });

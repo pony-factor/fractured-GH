@@ -142,19 +142,31 @@ test('undo does not restore into a disconnected editor', () => {
   assert.match(app.content.children[0].children[0].textContent, /no longer open/);
 });
 
-test('moves the existing spellcheck sidebar into the commit dialog and back', () => {
+test('mounts one spellcheck panel immediately before the originating editor', () => {
   const app = setup();
-  app.body.closest = selector => selector === 'dialog, [role="dialog"]' ? app.dialog : null;
-  app.api.setSidebarFields({ kind: 'commit', title: app.title, body: app.body });
-  app.api.showSidebar({ status: 'Applied spellcheck.' });
-  assert.equal(app.aside.parentElement, app.dialog);
+  const review = setup().dialog;
+  const ed = (host) => ({
+    isConnected: true,
+    parentElement: host,
+    get previousElementSibling() { return host.children[host.children.indexOf(this) - 1]; },
+    before(panel) {
+      host.append(panel);
+      host.children.pop();
+      host.children.splice(host.children.indexOf(this), 0, panel);
+    },
+  });
+  const description = ed(app.dialog);
+  const reply = ed(review);
+  app.dialog.append(description);
+  review.append(reply);
+  for (const [kind, body] of [['draft', description], ['comment', reply], ['commit', description]]) {
+    app.api.setSidebarFields({ kind, body });
+    app.api.showSidebar({ status: 'Applied spellcheck.' });
+    assert.equal(body.previousElementSibling, app.aside);
+    assert.equal(app.aside.parentElement, body.parentElement);
+    app.api.showSidebar({ status: 'Updated spellcheck.' });
+    assert.deepEqual(body.parentElement.children, [app.aside, body]);
+  }
+  assert.deepEqual(review.children, [reply]);
   assert.deepEqual(app.documentBody.children, []);
-  app.api.showSidebar({ status: 'Updated spellcheck.' });
-  assert.deepEqual(app.dialog.children, [app.aside]);
-
-  app.api.setSidebarFields({ kind: 'draft', title: app.title, body: app.body });
-  app.api.showSidebar({ status: 'Applied spellcheck.' });
-  assert.equal(app.aside.parentElement, app.documentBody);
-  assert.deepEqual(app.dialog.children, []);
-  assert.deepEqual(app.documentBody.children, [app.aside]);
 });
