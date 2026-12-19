@@ -57,10 +57,16 @@
       const repo = decodeURIComponent(parts[1]);
       const nwo = document.querySelector('meta[name="octolytics-dimension-repository_nwo"]')
         ?.getAttribute("content") || "";
-      // Never infer a repository from stale metadata or an arbitrary account subpath.
-      return nwo.toLowerCase() === (owner + "/" + repo).toLowerCase()
-        ? { owner, repository: true }
-        : null;
+      if (nwo.toLowerCase() === (owner + "/" + repo).toLowerCase()) {
+        return { owner, repository: true };
+      }
+
+      // Repository settings can omit repository metadata. Use only GitHub's
+      // global breadcrumbs, and require both links to match the active route.
+      if (parts[2]?.toLowerCase() === "settings" && settingsBreadcrumbsMatch(owner, repo)) {
+        return { owner, repository: true };
+      }
+      return null;
     } catch {
       return null;
     }
@@ -77,6 +83,27 @@
       '#github-header',
       'header[role="banner"]',
     ].join(','));
+  }
+
+  function settingsBreadcrumbsMatch(owner, repo) {
+    const breadcrumbs = appHeader()?.querySelector(
+      '.AppHeader-context, [data-component="Breadcrumbs"], [aria-label="Breadcrumbs"]',
+    );
+    if (!breadcrumbs) return false;
+
+    const paths = new Set();
+    for (const link of breadcrumbs.querySelectorAll('a[href]')) {
+      try {
+        const url = new URL(link.href, window.location.origin);
+        if (url.origin === window.location.origin) {
+          paths.add(decodeURIComponent(url.pathname).replace(/\/+$/, '').toLowerCase());
+        }
+      } catch {
+        // Ignore invalid breadcrumb URLs.
+      }
+    }
+    const ownerPath = `/${owner.toLowerCase()}`;
+    return paths.has(ownerPath) && paths.has(`${ownerPath}/${repo.toLowerCase()}`);
   }
 
   function ensureStyle() {
