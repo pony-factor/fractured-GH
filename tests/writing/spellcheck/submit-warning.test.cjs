@@ -9,7 +9,7 @@ const source = fs.readFileSync(
   'utf8',
 );
 
-function setup({ imagesPending = false, ludicrousMode = false, kind = 'draft' } = {}) {
+function setup({ imagesPending = false, ludicrousMode = false, kind = 'draft', allowBlankBody = false } = {}) {
   const listeners = {};
   const state = { dialog: null, controls: [], imageBlocks: 0 };
 
@@ -90,7 +90,7 @@ function setup({ imagesPending = false, ludicrousMode = false, kind = 'draft' } 
   };
   vm.runInNewContext(source, sandbox);
 
-  const fields = { kind, title: new Node('input'), body: new Node('textarea') };
+  const fields = { kind, allowBlankBody, title: new Node('input'), body: new Node('textarea') };
   fields.title.value = 'Draft title';
   fields.body.value = 'Draft body';
   const submit = new Node('button');
@@ -272,4 +272,27 @@ test('Ludicrous Mode checks a fresh comment once and allows later edits', () => 
   assert.equal(click().defaultPrevented, false);
   assert.equal(app.shortcut().defaultPrevented, false);
   assert.equal(app.spellcheck.clicks, 1);
+});
+
+test('blank PR reviews reach GitHub in both spellcheck modes', () => {
+  for (const ludicrousMode of [false, true]) {
+    const { fields, submit, spellcheck, state } = setup({ kind: 'comment', allowBlankBody: true, ludicrousMode });
+    fields.body.value = ' \n ';
+    submit.click();
+    assert.equal(submit.submissions, 1);
+    assert.equal(spellcheck.clicks, 0);
+    assert.equal(state.dialog, null);
+  }
+});
+
+test('written PR reviews still spellcheck, and pending images still block blank reviews', () => {
+  const written = setup({ kind: 'comment', allowBlankBody: true, ludicrousMode: true });
+  written.submit.click();
+  assert.equal(written.submit.submissions, 0);
+  assert.equal(written.spellcheck.clicks, 1);
+  const pending = setup({ kind: 'comment', allowBlankBody: true, imagesPending: true, ludicrousMode: true });
+  pending.fields.body.value = '';
+  pending.submit.click();
+  assert.equal(pending.submit.submissions, 0);
+  assert.equal(pending.state.imageBlocks, 1);
 });

@@ -412,3 +412,10 @@ test('offers context-based title generation only in the Apply suggestion commit 
   assert.equal(app.actions.children.length, 1);
   assert.equal(setup({ pathname, submit: 'Commit changes', commit: true }).enhancers.length, 0);
 });
+
+test('only the pull request Submit review action allows a blank body', () => {
+  const pathname = '/pony-factor/fractured-GH/pull/51/files';
+  const app = setup({ pathname, submit: 'Submit review' });
+  assert.equal(app.confirmationBindings[0].allowBlankBody, true);
+  assert.equal(setup({ pathname, submit: 'Comment' }).confirmationBindings[0].allowBlankBody, false);
+});
