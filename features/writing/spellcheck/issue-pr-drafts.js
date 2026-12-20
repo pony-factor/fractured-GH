@@ -298,7 +298,9 @@
       const visibleTextareas = Array.from(scope.querySelectorAll('textarea')).filter(visible);
       if (visibleTextareas.length === 1) body = visibleTextareas[0];
     }
-    return body ? { kind: 'comment', title: null, body } : null;
+    if (!body) return null;
+    const allowBlankBody = onPullRequest() && /^submit review$/i.test(controlText(control));
+    return { kind: 'comment', title: null, body, allowBlankBody };
   }
 
   function onPullRequest() {

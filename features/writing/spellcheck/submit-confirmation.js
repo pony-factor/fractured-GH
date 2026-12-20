@@ -153,6 +153,9 @@
       return true;
     }
 
+    // Let GitHub validate review events that do not require a summary.
+    if (fields.allowBlankBody && !fields.body.value.trim()) return false;
+
     if (reviewedDrafts.has(fields.body)) return false;
 
     const current = snapshot(fields);
