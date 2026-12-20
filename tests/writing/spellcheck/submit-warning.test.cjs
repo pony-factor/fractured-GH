@@ -9,7 +9,7 @@ const source = fs.readFileSync(
   'utf8',
 );
 
-function setup({ imagesPending = false, ludicrousMode = false, kind = 'draft' } = {}) {
+function setup({ imagesPending = false, ludicrousMode = false, kind = 'draft', trackCommitEdits = false } = {}) {
   const listeners = {};
   const state = { dialog: null, controls: [], imageBlocks: 0 };
 
@@ -90,14 +90,21 @@ function setup({ imagesPending = false, ludicrousMode = false, kind = 'draft' } 
   };
   vm.runInNewContext(source, sandbox);
 
-  const fields = { kind, title: new Node('input'), body: new Node('textarea') };
+  const fields = { kind, trackCommitEdits, title: new Node('input'), body: new Node('textarea') };
   fields.title.value = 'Draft title';
   fields.body.value = 'Draft body';
   const submit = new Node('button');
   submit.isSubmit = true;
   const spellcheck = new Node('button');
   const form = new Node('form');
-  sandbox.fracturedSpellcheckSubmitConfirmation.bind(submit, fields, spellcheck, form);
+  const selections = [];
+  sandbox.fracturedSpellcheckSubmitConfirmation.bind(submit, fields, spellcheck, form,
+    (selection) => selections.push({ ...selection }));
+  Object.assign(state, { selections, fields, submit, trustedEdit(field, value) {
+    field.dispatch(event('beforeinput', field, { isTrusted: true }));
+    field.value = value;
+    field.dispatch(event('input', field, { isTrusted: true }));
+  } });
   state.controls.push(submit);
 
   const actions = () => {
@@ -272,4 +279,52 @@ test('Ludicrous Mode checks a fresh comment once and allows later edits', () => 
   assert.equal(click().defaultPrevented, false);
   assert.equal(app.shortcut().defaultPrevented, false);
   assert.equal(app.spellcheck.clicks, 1);
+});
+
+test('untouched file commit defaults pass click and keyboard without launching spellcheck', () => {
+  const app = setup({ kind: 'commit', ludicrousMode: true, trackCommitEdits: true });
+  const { fields, submit, selections } = app.state;
+  fields.title.value = '';
+  fields.title.setAttribute('placeholder', 'Update README.md');
+  fields.body.value = '';
+  submit.click();
+  fields.title.value = 'Update README.md'; // React hydration does not send a trusted edit.
+  fields.body.value = 'Native description';
+  submit.click();
+  assert.equal(submit.submissions, 2);
+  assert.equal(app.keyboard(fields.title).defaultPrevented, false);
+  assert.deepEqual(selections, []);
+});
+
+test('only genuine edits from hydrated defaults are selected until they are reverted', async () => {
+  const app = setup({ kind: 'commit', ludicrousMode: true, trackCommitEdits: true });
+  const { fields, submit, selections, trustedEdit } = app.state;
+  fields.title.value = 'Update README.md';
+  fields.body.value = '';
+  trustedEdit(fields.title, 'Update teh guide');
+  submit.click();
+  assert.deepEqual(selections, [{ title: true, body: false }]);
+  await Promise.resolve();
+  trustedEdit(fields.title, 'Update README.md');
+  trustedEdit(fields.body, 'Clarifiy the guide');
+  submit.click();
+  assert.deepEqual(selections, [{ title: true, body: false }, { title: false, body: true }]);
+  trustedEdit(fields.body, '');
+  submit.click();
+  assert.equal(submit.submissions, 1);
+});
+
+test('authored file commit title and description are checked together only once', async () => {
+  const app = setup({ kind: 'commit', ludicrousMode: true, trackCommitEdits: true });
+  const { fields, submit, selections, trustedEdit } = app.state;
+  trustedEdit(fields.title, 'Update teh guide');
+  trustedEdit(fields.body, 'Clarifiy the setup');
+  assert.equal(app.keyboard(fields.body).defaultPrevented, true);
+  assert.deepEqual(selections, [{ title: true, body: true }]);
+  app.sandbox.fracturedSpellcheckSubmitConfirmation.markChecked(fields);
+  await Promise.resolve();
+  trustedEdit(fields.body, 'A follow-up edit');
+  submit.click();
+  assert.equal(submit.submissions, 1);
+  assert.equal(selections.length, 1);
 });
