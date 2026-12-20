@@ -390,7 +390,8 @@
         ...(suggestion ? ['textarea'] : []),
       ]);
       return visible(title) && visible(body)
-        ? { kind: 'commit', title, body, ...(suggestion ? { suggestion: true } : {}) }
+        ? { kind: 'commit', title, body, ...(suggestion ? { suggestion: true }
+          : !deleting ? { trackCommitEdits: true } : {}) }
         : null;
     }
     return draftFields(scope) || commentFields(scope, control);
@@ -846,19 +847,19 @@
     ].filter(Boolean).join('\n');
   }
 
-  function undoSpellcheck(fields, original, applied, pendingImages) {
+  function undoSpellcheck(fields, original, applied, pendingImages, selection) {
     if (!fields.body.isConnected || (fields.title && !fields.title.isConnected)) {
       showSidebar({ status: 'Cannot undo: the original editor is no longer open.', error: true });
       return;
     }
-    const changedAfter = (fields.title?.value ?? '') !== applied.title
-      || fields.body.value !== applied.body;
+    const changedAfter = (selection?.title !== false && (fields.title?.value ?? '') !== applied.title)
+      || (selection?.body !== false && fields.body.value !== applied.body);
     if (changedAfter && !window.confirm(
       'You edited the draft after spellcheck. Undo will also discard those newer edits. Restore the original draft?',
     )) return;
 
-    if (fields.title) setControlValue(fields.title, original.title);
-    setControlValue(fields.body, original.body);
+    if (fields.title && selection?.title !== false) setControlValue(fields.title, original.title);
+    if (selection?.body !== false) setControlValue(fields.body, original.body);
     globalThis.fracturedSpellcheckSubmitConfirmation?.markUnchecked(fields);
     // Finalized images no longer have active staging entries. Restore their
     // rounded files so original pending-image placeholders remain usable.
@@ -904,7 +905,7 @@
     return null;
   }
 
-  async function launchSpellcheck(control, scope, submitControl) {
+  async function launchSpellcheck(control, scope, submitControl, selection = null) {
     const fields = await writableFieldsFor(scope, submitControl);
     if (!fields) {
       dismissSidebar();
@@ -913,8 +914,8 @@
     }
 
     const original = {
-      title: fields.title?.value ?? '',
-      body: fields.body.value,
+      title: selection?.title === false ? '' : fields.title?.value ?? '',
+      body: selection?.body === false ? '' : fields.body.value,
     };
     if (!original.title.trim() && !original.body.trim() && !fields.suggestion) return;
 
@@ -940,7 +941,7 @@
     };
 
     activeJob = job;
-    activeFields = fields;
+    activeFields = selection ? { ...fields, selection } : fields;
     sidebarFields = fields;
     control.disabled = true;
     control.textContent = '…';
@@ -993,9 +994,10 @@
       resetEnhancerButtons();
       return;
     }
+    const selection = fields.selection;
     const current = {
-      title: fields.title?.value ?? '',
-      body: fields.body.value,
+      title: selection?.title === false ? '' : fields.title?.value ?? '',
+      body: selection?.body === false ? '' : fields.body.value,
     };
     const unchanged = current.title === original.title && current.body === original.body;
     const diff = draftDiff(original, result, activeJob.kind);
@@ -1029,8 +1031,8 @@
     }
 
     const pendingImages = images?.snapshotPending?.(fields.body) || [];
-    if (fields.title) setControlValue(fields.title, result.title);
-    if (!fields.suggestion) setControlValue(fields.body, result.body);
+    if (fields.title && selection?.title !== false) setControlValue(fields.title, result.title);
+    if (!fields.suggestion && selection?.body !== false) setControlValue(fields.body, result.body);
     let status;
     let error = false;
     try {
@@ -1050,10 +1052,11 @@
     if (activeJob?.id !== job.id) return;
     const applied = { title: fields.title?.value ?? '', body: fields.body.value };
     if (!error) globalThis.fracturedSpellcheckSubmitConfirmation?.markChecked(fields);
-    const hasChanges = applied.title !== original.title || applied.body !== original.body;
+    const hasChanges = (selection?.title !== false && applied.title !== original.title)
+      || (selection?.body !== false && applied.body !== original.body);
     showSidebar({
       status, error, diff,
-      undo: hasChanges ? () => undoSpellcheck(fields, original, applied, pendingImages) : null,
+      undo: hasChanges ? () => undoSpellcheck(fields, original, applied, pendingImages, selection) : null,
     });
     resetEnhancerButtons();
   }
@@ -1157,7 +1160,10 @@
     }
     if (fields.kind === 'commit') {
       // Suggestion context is sent only through its explicit sparkle control.
-      if (!fields.suggestion) globalThis.fracturedSpellcheckSubmitConfirmation?.bind(control, fields, button, scope);
+      if (!fields.suggestion) {
+        globalThis.fracturedSpellcheckSubmitConfirmation?.bind(control, fields, button, scope,
+          (selection) => void launchSpellcheck(button, scope, mount.control, selection));
+      }
       return;
     }
 
