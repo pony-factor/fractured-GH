@@ -8,6 +8,7 @@
   const boundControls = new WeakMap();
   const scopeControls = new WeakMap();
   const launching = new WeakSet();
+  const commitEdits = new WeakMap();
   let ludicrousMode = false;
 
   globalThis.chrome?.storage?.onChanged?.addListener((changes, area) => {
@@ -116,7 +117,30 @@
     cancel.focus();
   }
 
-  function intercept(event, fields, submitControl, spellcheckControl) {
+  function trackCommitField(field) {
+    if (!field || commitEdits.has(field)) return;
+    // Capture the value immediately before a real edit, not when React first
+    // mounts the dialog. GitHub may fill or replace the default after mounting.
+    const edit = { baseline: field.value, authored: false };
+    commitEdits.set(field, edit);
+    for (const type of ['focus', 'beforeinput']) {
+      field.addEventListener(type, (event) => {
+        if (event.isTrusted && !edit.authored) edit.baseline = field.value;
+      });
+    }
+    field.addEventListener('input', (event) => {
+      if (event.isTrusted) edit.authored = field.value !== edit.baseline;
+      else if (!edit.authored) edit.baseline = field.value;
+    });
+  }
+
+  function authoredCommitField(field) {
+    const edit = commitEdits.get(field);
+    const value = field?.value.trim();
+    return Boolean(edit?.authored && value && value !== edit.baseline.trim());
+  }
+
+  function intercept(event, fields, submitControl, spellcheckControl, runAutomaticCheck) {
     if (!fields.body.isConnected || !submitControl.isConnected) return false;
 
     // Commit dialogs retain their previous behavior unless explicitly opted in.
@@ -145,12 +169,18 @@
       }
       return false;
     }
+    const selection = fields.trackCommitEdits ? {
+      title: authoredCommitField(fields.title), body: authoredCommitField(fields.body),
+    } : null;
+    if (selection && !selection.title && !selection.body) return false;
+
     event.preventDefault();
     event.stopImmediatePropagation?.();
     if (ludicrousMode) {
       if (spellcheckControl.isConnected && !spellcheckControl.disabled && !launching.has(spellcheckControl)) {
         launching.add(spellcheckControl);
-        spellcheckControl.click();
+        if (selection) runAutomaticCheck?.(selection);
+        else spellcheckControl.click();
         queueMicrotask(() => launching.delete(spellcheckControl));
       }
     } else {
@@ -159,11 +189,15 @@
     return true;
   }
 
-  function bind(submitControl, fields, spellcheckControl, scope) {
-    boundControls.set(submitControl, { fields, spellcheckControl });
+  function bind(submitControl, fields, spellcheckControl, scope, runAutomaticCheck) {
+    if (fields.trackCommitEdits) {
+      trackCommitField(fields.title);
+      trackCommitField(fields.body);
+    }
+    boundControls.set(submitControl, { fields, spellcheckControl, runAutomaticCheck });
     // Capture before GitHub's delegated click/submit handlers run.
     submitControl.addEventListener('click', (event) => {
-      intercept(event, fields, submitControl, spellcheckControl);
+      intercept(event, fields, submitControl, spellcheckControl, runAutomaticCheck);
     }, true);
     if (!scope) return;
     const previousControl = scopeControls.get(scope);
@@ -172,7 +206,7 @@
     scope.addEventListener('submit', (event) => {
       const control = event.submitter || scopeControls.get(scope);
       const binding = control && boundControls.get(control);
-      if (binding) intercept(event, binding.fields, control, binding.spellcheckControl);
+      if (binding) intercept(event, binding.fields, control, binding.spellcheckControl, binding.runAutomaticCheck);
     }, true);
   }
 
@@ -181,7 +215,7 @@
   document.addEventListener('click', (event) => {
     const control = event.target?.closest?.('[data-fractured-spellcheck-bound]');
     const binding = control && boundControls.get(control);
-    if (binding) intercept(event, binding.fields, control, binding.spellcheckControl);
+    if (binding) intercept(event, binding.fields, control, binding.spellcheckControl, binding.runAutomaticCheck);
   }, true);
 
   document.addEventListener('submit', (event) => {
@@ -192,7 +226,7 @@
         .find((button) => button.isConnected && event.target?.contains?.(button));
       binding = control && boundControls.get(control);
     }
-    if (binding) intercept(event, binding.fields, control, binding.spellcheckControl);
+    if (binding) intercept(event, binding.fields, control, binding.spellcheckControl, binding.runAutomaticCheck);
   }, true);
 
   document.addEventListener('keydown', (event) => {
@@ -204,10 +238,10 @@
     for (const control of document.querySelectorAll('[data-fractured-spellcheck-bound]')) {
       const binding = boundControls.get(control);
       if (!binding || !control.isConnected || control.disabled) continue;
-      const { fields, spellcheckControl } = binding;
+      const { fields, spellcheckControl, runAutomaticCheck } = binding;
       if (event.target !== fields.body && event.target !== fields.title
         && !fields.body.contains?.(event.target)) continue;
-      intercept(event, fields, control, spellcheckControl);
+      intercept(event, fields, control, spellcheckControl, runAutomaticCheck);
       return;
     }
   }, true);
