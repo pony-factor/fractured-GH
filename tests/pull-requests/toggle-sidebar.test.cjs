@@ -8,9 +8,9 @@ const source = fs.readFileSync(
   path.join(__dirname, '../../features/pull-requests/toggle-sidebar.js'), 'utf8',
 );
 
-function setup({ modern = false, preview = false } = {}) {
+function setup({ modern = false, preview = false, nested = false, initialPath = '/owner/repo/pull/68' } = {}) {
   const settings = { pullRequestSidebarToggleEnabled: true, pullRequestSidebarCollapsed: false };
-  const location = { pathname: '/owner/repo/pull/68' };
+  const location = { pathname: initialPath };
   const listeners = new Map();
   const attrs = new Map();
   const styles = new Map();
@@ -66,6 +66,7 @@ function setup({ modern = false, preview = false } = {}) {
     }
   }
   Element.prototype.closest = () => null;
+  Element.prototype.querySelectorAll = () => [];
   const layout = new Element();
   const main = new Element();
   const column = new Element();
@@ -85,8 +86,9 @@ function setup({ modern = false, preview = false } = {}) {
     column.querySelector = () => null;
   }
   sidebar.closest = selector => !modern && selector === '.Layout-sidebar' ? column : null;
-  layout.querySelector = selector => selector.includes(modern
-    ? '[data-component="SplitPageLayout.Content"]' : '.Layout-main') ? main : null;
+  layout.querySelectorAll = selector => selector.includes(modern
+    ? '[data-component="SplitPageLayout.Content"]' : '.Layout-main') ? (nested ? [column, main] : [main]) : [];
+  if (nested) main.closest = () => layout;
   layout.closest = () => null;
   let onChanged;
   let mutationCallback;
@@ -130,6 +132,12 @@ function setup({ modern = false, preview = false } = {}) {
     async route(route) {
       location.pathname = route;
       listeners.get('popstate')();
+      await Promise.resolve();
+    },
+    async navigateWithoutEvent(route) {
+      location.pathname = route;
+      if (observer) mutationCallback();
+      await Promise.resolve();
       await Promise.resolve();
     },
     async storage(changes) {
@@ -179,7 +187,7 @@ test('navigation and disabling the feature clean up the injected elements', asyn
   await app.route('/owner/repo/issues/68');
   assert.equal(app.main.children.length, 0);
   assert.equal(app.root.getAttribute('data-fractured-pr-sidebar-collapsed'), undefined);
-  assert.equal(app.observing(), false);
+  assert.equal(app.observing(), true, 'keep watching for client-routed PR entry');
   await app.route('/owner/repo/pull/70');
   assert.ok(app.button());
   assert.equal(app.root.getAttribute('data-fractured-pr-sidebar-collapsed'), 'true');
@@ -242,4 +250,30 @@ test('the preview sidebar can be discovered by its named region', async () => {
   assert.ok(app.column.attrs.has('data-fractured-pr-sidebar-column'));
   await app.click();
   assert.equal(app.button().getAttribute('aria-expanded'), 'false');
+});
+
+test('detects GitHub React navigation into the overview without a Turbo or popstate event', async () => {
+  const app = setup({ modern: true, preview: true, initialPath: '/owner/repo/issues/68' });
+  await app.settle();
+  assert.equal(app.main.children.length, 0);
+  assert.equal(app.observing(), true);
+  await app.navigateWithoutEvent('/owner/repo/pull/68');
+  assert.equal(app.button().getAttribute('aria-label'), 'Hide pull request sidebar');
+  await app.click();
+  await app.navigateWithoutEvent('/owner/repo/pulls');
+  assert.equal(app.main.children.length, 0);
+  assert.equal(app.root.getAttribute('data-fractured-pr-sidebar-collapsed'), undefined);
+  await app.navigateWithoutEvent('/owner/repo/pull/69');
+  assert.equal(app.button().getAttribute('aria-label'), 'Show pull request sidebar');
+  assert.equal(app.root.getAttribute('data-fractured-pr-sidebar-collapsed'), 'true');
+});
+
+test('skips outer content wrappers containing the sidebar in nested preview layouts', async () => {
+  const app = setup({ modern: true, preview: true, nested: true });
+  await app.settle();
+  assert.equal(app.button().getAttribute('aria-label'), 'Hide pull request sidebar');
+  assert.ok(app.column.attrs.has('data-fractured-pr-sidebar-column'));
+  assert.ok(app.main.attrs.has('data-fractured-pr-sidebar-main'));
+  await app.click();
+  assert.ok(app.root.getAttribute('data-fractured-pr-sidebar-collapsed'));
 });
