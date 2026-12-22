@@ -55,6 +55,7 @@
         "features/pull-requests/hide-empty-sections.js",
         "features/pull-requests/hide-participants.js",
         "features/pull-requests/hide-heading-actions.js",
+        "features/pull-requests/closure-details.js",
         "features/pull-requests/fix-ci.js",
         "features/pull-requests/ready-to-merge-label.js",
         "features/interface/hide-footer.js",
