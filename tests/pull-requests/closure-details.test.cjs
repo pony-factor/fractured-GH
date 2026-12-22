@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { parseRoute, closedPull, closureActor, formatDate, fetchActor, createController } = require('../../features/pull-requests/closure-details.js');
+const { parseRoute, closedPull, closureActor, formatDate, fetchActor } = require('../../features/pull-requests/closure-details.js');
 
 // Sanitized public regression evidence from stellar/stellar-docs#2232.
 const path = '/stellar/stellar-docs/pull/2232';
@@ -71,61 +71,4 @@ test('fetches only the current PR’s read-only same-origin timeline and rejects
   assert.equal(called, 1);
   assert.equal(await fetchActor(candidate, async url => ({ ok: true, url, redirected: true, json: async () => timeline })), '');
   assert.equal(await fetchActor(candidate, async () => { throw Error('offline'); }), '');
-});
-
-function fixture(fetchPage) {
-  let embedded = layout;
-  class Element {
-    constructor() { this.children = []; this.attrs = {}; this.style = {}; this.textContent = ''; }
-    setAttribute(k, v) { this.attrs[k] = v; }
-    getAttribute(k) { return this.attrs[k] ?? null; }
-    append(...children) { for (const c of children) { if (typeof c !== 'string') c.parentElement = this; this.children.push(c); } }
-    remove() { if (this.parentElement) this.parentElement.children = this.parentElement.children.filter(c => c !== this); }
-    querySelector(selector) { return this.children.find(c => typeof c !== 'string' && c.getAttribute(selector.slice(1, -1)) !== null) || null; }
-  }
-  let header = new Element();
-  const loc = { pathname: path };
-  const page = {
-    querySelector: selector => selector.includes('summaryContainer') ? header : null,
-    querySelectorAll: selector => selector.startsWith('script')
-      ? [{ textContent: JSON.stringify({ payload: { pullRequestsLayoutRoute: embedded } }) }]
-      : header.children.filter(c => typeof c !== 'string' && c.getAttribute('data-fractured-closure-details')),
-    createElement: () => new Element(),
-  };
-  const controller = createController({ page, location: loc, fetchPage, schedule: fn => fn() });
-  const flush = async () => { for (let i = 0; i < 6; i++) await Promise.resolve(); };
-  return { controller, loc, get header() { return header; }, replaceHeader: () => { header = new Element(); }, setLayout: value => { embedded = value; }, flush };
-}
-
-test('renders date and verified actor in overview without duplicate labels or requests on rerender', async () => {
-  let count = 0;
-  const f = fixture(async url => { count++; return { ok: true, url, redirected: false, json: async () => timeline }; });
-  f.controller.refresh();
-  assert.equal(f.header.children.length, 1);
-  assert.ok(!f.header.children[0].children.includes(' by '));
-  await f.flush();
-  assert.equal(f.header.children.length, 1);
-  assert.ok(f.header.children[0].children.some(c => c?.textContent === 'JFWooten4'));
-  assert.ok(f.header.children[0].children.some(c => c?.href === path + '?panel=timeline'));
-  f.controller.refresh();
-  f.replaceHeader();
-  f.controller.refresh();
-  assert.equal(f.header.children.length, 1);
-  assert.equal(count, 1);
-});
-
-test('discards stale async results when navigating or reopening and never misattributes another PR', async () => {
-  let finish;
-  const f = fixture(url => new Promise(resolve => { finish = () => resolve({ ok: true, url, redirected: false, json: async () => timeline }); }));
-  f.controller.refresh();
-  f.loc.pathname = '/stellar/stellar-docs/pull/2233';
-  f.controller.refresh();
-  assert.equal(f.header.children.length, 0);
-  finish();
-  await f.flush();
-  assert.equal(f.header.children.length, 0);
-  f.loc.pathname = path;
-  f.setLayout({ ...layout, pullRequest: { ...layout.pullRequest, state: 'OPEN' } });
-  f.controller.refresh();
-  assert.equal(f.header.children.length, 0);
 });

@@ -504,6 +504,15 @@ try {
   await expect(closureDetails).toHaveCount(1);
   assert.equal(closureRequests, 1);
   await closedPr.evaluate(() => {
+    const summary = document.querySelector('[class*="PullRequestHeaderSummary-module__summaryContainer"]');
+    const fresh = summary.cloneNode(true);
+    fresh.querySelector("[data-fractured-closure-details]")?.remove();
+    summary.replaceWith(fresh);
+  });
+  await expect(closureDetails).toContainText("Closed by VerifiedCloser on");
+  await expect(closureDetails).toHaveCount(1);
+  assert.equal(closureRequests, 1);
+  await closedPr.evaluate(() => {
     history.pushState({}, "", "/fractured-ci/example/pull/2233");
     document.dispatchEvent(new Event("turbo:load"));
   });

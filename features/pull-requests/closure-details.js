@@ -80,92 +80,73 @@
     return null;
   }
 
-  function candidateKey(candidate) {
-    return candidate ? candidate.path + ':' + candidate.closedTime : '';
+  let cached = null;
+  let queued = false;
+
+  function render() {
+    queued = false;
+    const route = parseRoute(location.pathname);
+    const header = document.querySelector(SUMMARY);
+    const candidate = closedPull(readLayout(document), route);
+    const key = header && candidate ? candidate.path + ':' + candidate.closedTime : '';
+    const old = document.querySelector('[' + MARKER + ']');
+    if (!key) {
+      cached = null;
+      old?.remove();
+      return;
+    }
+    if (cached?.key !== key) {
+      const entry = cached = { key, actor: '' };
+      const headers = {};
+      const nonce = document.querySelector('meta[name="fetch-nonce"]')?.content;
+      const release = document.querySelector('meta[name="release"]')?.content;
+      if (nonce) headers['X-Fetch-Nonce'] = nonce;
+      if (release) headers['X-GitHub-Client-Version'] = release;
+      fetchActor(candidate, window.fetch.bind(window), headers).then(actor => {
+        if (cached !== entry) return; // Navigation or reopening superseded it.
+        entry.actor = actor;
+        schedule();
+      });
+    }
+
+    // Keep GitHub's native state controls and relative timestamp unchanged.
+    const signature = key + ':' + cached.actor;
+    if (old?.parentElement === header && old.getAttribute(MARKER) === signature) return;
+    old?.remove();
+    const details = document.createElement('span');
+    details.className = 'color-fg-muted';
+    details.setAttribute(MARKER, signature);
+    details.style.marginInlineStart = '0.5em';
+    details.append('· Closed');
+    if (cached.actor) {
+      const profile = document.createElement('a');
+      profile.href = cached.actor.endsWith('[bot]') ? '/apps/' + cached.actor.slice(0, -5) : '/' + cached.actor;
+      profile.textContent = cached.actor;
+      details.append(' by ', profile);
+    }
+    const activity = document.createElement('a');
+    activity.href = candidate.path + '?panel=timeline';
+    activity.textContent = formatDate(candidate.closedTime);
+    activity.setAttribute('aria-label', 'View closure in the activity timeline, ' + activity.textContent);
+    details.append(' on ', activity);
+    header.append(details);
   }
 
-  function createController({ page, location, fetchPage, schedule }) {
-    let currentKey = '';
-    let actor = '';
-    let generation = 0;
-
-    function refresh() {
-      const route = parseRoute(location.pathname);
-      const header = page.querySelector(SUMMARY);
-      const candidate = closedPull(readLayout(page), route);
-      const key = header ? candidateKey(candidate) : '';
-      if (key !== currentKey) {
-        currentKey = key;
-        actor = '';
-        generation++;
-        if (key) {
-          const token = generation;
-          const headers = {};
-          const nonce = page.querySelector('meta[name="fetch-nonce"]')?.content;
-          const release = page.querySelector('meta[name="release"]')?.content;
-          if (nonce) headers['X-Fetch-Nonce'] = nonce;
-          if (release) headers['X-GitHub-Client-Version'] = release;
-          fetchActor(candidate, fetchPage, headers).then(result => {
-            if (token !== generation || key !== currentKey) return;
-            actor = result;
-            schedule(refresh);
-          });
-        }
-      }
-
-      // Keep React's own relative timestamp and all its controls intact. Never
-      // render a result fetched for a different PR after client-side navigation.
-      const original = page.querySelectorAll('[' + MARKER + ']');
-      for (const element of original) {
-        if (!key || element.getAttribute(MARKER) !== key || element.parentElement !== header) element.remove();
-      }
-      if (!key || !header) return;
-
-      const signature = key + ':' + actor;
-      const existing = header.querySelector('[' + MARKER + ']');
-      if (existing?.getAttribute('data-fractured-closure-signature') === signature) return;
-      existing?.remove();
-      const info = page.createElement('span');
-      info.className = 'color-fg-muted';
-      info.setAttribute(MARKER, key);
-      info.setAttribute('data-fractured-closure-signature', signature);
-      info.style.marginInlineStart = '0.5em';
-      info.append('· Closed');
-      if (actor) {
-        const profile = page.createElement('a');
-        profile.href = actor.endsWith('[bot]') ? '/apps/' + actor.slice(0, -5) : '/' + actor;
-        profile.textContent = actor;
-        info.append(' by ', profile);
-      }
-      const activity = page.createElement('a');
-      activity.href = candidate.path + '?panel=timeline';
-      activity.textContent = formatDate(candidate.closedTime);
-      activity.setAttribute('aria-label', 'View closure in the activity timeline, ' + activity.textContent);
-      info.append(' on ', activity);
-      header.append(info);
-    }
-    return { refresh };
+  function schedule() {
+    if (queued) return;
+    queued = true;
+    requestAnimationFrame(render);
   }
 
   if (typeof module !== 'undefined' && module.exports) {
-    module.exports = { parseRoute, closedPull, closureActor, formatDate, fetchActor, createController };
+    module.exports = { parseRoute, closedPull, closureActor, formatDate, fetchActor };
     return;
   }
 
   if (location.hostname !== 'github.com') return;
-  let scheduled = false;
-  function queue(refresh = controller.refresh) {
-    if (scheduled) return;
-    scheduled = true;
-    requestAnimationFrame(() => { scheduled = false; refresh(); });
-  }
-  const controller = createController({
-    page: document, location, fetchPage: window.fetch.bind(window), schedule: queue,
-  });
-  const observer = new MutationObserver(() => queue());
-  observer.observe(document, { childList: true, subtree: true, characterData: true });
-  document.addEventListener('turbo:load', () => queue());
-  document.addEventListener('pjax:end', () => queue());
-  window.addEventListener('popstate', () => queue());
-  queue();
+  new MutationObserver(schedule).observe(document, { childList: true, subtree: true, characterData: true });
+  document.addEventListener('turbo:load', schedule);
+  document.addEventListener('pjax:end', schedule);
+  window.addEventListener('popstate', schedule);
+  schedule();
 })();
