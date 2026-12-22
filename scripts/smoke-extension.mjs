@@ -201,6 +201,26 @@ try {
   await expect(pane).toBeHidden();
   await sidebar.getByRole("button", { name: "Show pull request sidebar" }).click();
   await expect(pane).toBeVisible();
+  // Client-side GitHub navigation need not emit Turbo, PJAX or popstate.
+  await pr.evaluate(() => {
+    history.pushState(null, "", "/fractured-ci/example/issues/2");
+    document.body.append(document.createElement("div"));
+  });
+  await expect(sidebar).toHaveCount(0);
+  await pr.evaluate(() => {
+    history.pushState(null, "", "/fractured-ci/example/pull/1");
+    const layout = document.getElementById("preview-layout");
+    const shell = document.createElement("div");
+    shell.setAttribute("data-component", "PageLayout.Content");
+    layout.replaceWith(shell);
+    shell.append(layout);
+  });
+  await expect(sidebarToggle).toBeVisible();
+  await expect(sidebar).toHaveCount(1);
+  await sidebarToggle.click();
+  await expect(pane).toBeHidden();
+  await sidebar.getByRole("button", { name: "Show pull request sidebar" }).click();
+  await expect(pane).toBeVisible();
   const mergeBanner = pr.locator('[aria-label="Recommended action"]');
   await expect(mergeBanner.getByRole("heading")).toHaveText("Ready to flip");
   await expect(mergeBanner.getByText("Some non-required checks are failing")).toBeVisible();
