@@ -472,6 +472,44 @@ try {
   assert.deepEqual(image.renderedAlpha, image.naturalAlpha);
   await imageDraft.close();
 
+  // GitHub's new PR overview keeps the closure event in its Activity panel.
+  // Reproduce the public #2232 event with a synthetic embedded-layout payload.
+  const closedPr = await context.newPage();
+  const closedRoute = "https://github.com/fractured-ci/example/pull/2232";
+  const closedTime = "2026-02-06T20:16:11Z";
+  const closedLayout = {
+    repository: { ownerLogin: "fractured-ci", name: "example" },
+    pullRequest: { number: 2232, state: "CLOSED", mergeCommitSha: null, closedTime },
+  };
+  const closureEvent = { additionalInfo: { issueEvent: { eventType: "closed" } }, timestamp: closedTime };
+  let closureRequests = 0;
+  await closedPr.route(closedRoute + "/page_data/catch_up?*", route => {
+    closureRequests++;
+    return route.fulfill({ json: {
+      summary: { closed: { count: 1, events: [{ ...closureEvent, user: { login: "VerifiedCloser" } }] } },
+      timeline: [{ ...closureEvent, id: "IssueEvent_22598874501", user: { displayLogin: "VerifiedCloser" } }],
+    } });
+  });
+  await closedPr.route(closedRoute, route => route.fulfill({ contentType: "text/html", body:
+    `<!doctype html><html><head><title>Closed PR fixture</title></head><body>
+    <script type="application/json" data-target="react-app.embeddedData">${JSON.stringify({ payload: { pullRequestsLayoutRoute: closedLayout } })}</script>
+    <main><h1>Closed fixture</h1><div data-component="PageHeader.Description"><div class="PullRequestHeaderSummary-module__summaryContainer--fixture"><span id="native-close">closed 10 months ago</span></div></div></main>
+    </body></html>`,
+  }));
+  await closedPr.goto(closedRoute);
+  const closureDetails = closedPr.locator("[data-fractured-closure-details]");
+  await expect(closureDetails).toContainText("Closed by VerifiedCloser on");
+  await expect(closureDetails.getByRole("link", { name: "VerifiedCloser" })).toHaveAttribute("href", "/VerifiedCloser");
+  await expect(closedPr.locator("#native-close")).toHaveText("closed 10 months ago");
+  await expect(closureDetails).toHaveCount(1);
+  assert.equal(closureRequests, 1);
+  await closedPr.evaluate(() => {
+    history.pushState({}, "", "/fractured-ci/example/pull/2233");
+    document.dispatchEvent(new Event("turbo:load"));
+  });
+  await expect(closureDetails).toHaveCount(0);
+  await closedPr.close();
+
   await options.close();
   const openedOptions = context.waitForEvent("page");
   await popup.getByRole("button", { name: "Full settings" }).click();
