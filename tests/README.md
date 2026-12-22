@@ -10,19 +10,14 @@ The Node.js test suites mirror the feature areas in `features/`:
 - `repositories/` — repository controls and navigation.
 - `writing/spellcheck/` — spellcheck, ChatGPT integration, drafts, and images.
 
-Filename prefixes should not repeat their parent folder: for example,
-`repositories/hide-languages.test.cjs` rather than
-`repositories/hide-repository-languages.test.cjs`, and
-`writing/spellcheck/undo.test.cjs` rather than
-`writing/spellcheck/spellcheck-undo.test.cjs`.
+Name each suite by purpose without a `.test` suffix or a prefix that repeats its parent folder: for example, `repositories/hide-languages.cjs` and `writing/spellcheck/undo.cjs`.
 
 Run all tests from the repository root with:
 
 ```sh
-node --test
+node scripts/run-tests.mjs
 ```
 
-The built-in Node.js test runner discovers nested `*.test.cjs` files. Feature
-script paths come from `manifest.json`; the CI manifest-paths test ensures each
-referenced script exists after a rename.
-To run a particular suite, pass its path to `node --test`.
+The launcher recursively passes every `.js` and `.cjs` file under `tests/` to Node’s built-in test runner. Keep JavaScript support files outside that tree so they are not treated as suites. To run one suite, pass its path to `node --test`.
+
+Feature script paths come from `manifest.json`. The manifest-paths test checks that each referenced script exists after a rename.
