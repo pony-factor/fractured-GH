@@ -13,6 +13,7 @@
   let preference = "github";
   let route = "";
   let attempted = false;
+  let retriedReplacement = false;
   let pending = null;
   let scheduled = false;
   let pageReady = false;
@@ -90,11 +91,22 @@
       finish();
       route = nextRoute;
       attempted = false;
+      retriedReplacement = false;
     }
     if (!/^\/[^/]+\/[^/]+\/pull\/\d+(?:\/|$)/.test(route) || !labels[preference]) return;
     if (pending) {
       const { trigger, method } = pending;
-      if (!trigger.isConnected) { finish(); return; }
+      if (!trigger.isConnected) {
+        finish();
+        // GitHub may replace the merge box after the first activation.
+        // Retry only an interrupted automatic attempt, once per page.
+        if (!retriedReplacement) {
+          retriedReplacement = true;
+          attempted = false;
+          schedule();
+        }
+        return;
+      }
       const menu = menuFor(trigger);
       if (!menu) return;
       const options = [...menu.querySelectorAll(OPTION)].filter(option =>
@@ -144,6 +156,7 @@
     finish();
     preference = next;
     attempted = false;
+    retriedReplacement = false;
     schedule();
   }
 
@@ -168,6 +181,12 @@
     if (area === "local" && changes.defaultMergeMethod) configure(changes.defaultMergeMethod.newValue);
   });
   void chrome.storage.local.get({ defaultMergeMethod: "github" }).then(settings => configure(settings.defaultMergeMethod));
+  document.addEventListener("click", event => {
+    if (!pending || !event.isTrusted || route !== location.pathname) return;
+    const clicked = event.target?.closest?.(TRIGGER);
+    const menu = menuFor(pending.trigger);
+    if ((clicked && isTrigger(clicked)) || menu?.contains(event.target)) finish();
+  }, true);
   document.addEventListener("turbo:load", schedule);
   document.addEventListener("pjax:end", schedule);
   window.addEventListener("popstate", schedule);

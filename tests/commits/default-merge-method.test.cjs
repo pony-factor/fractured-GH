@@ -44,7 +44,7 @@ test("merge preference is independent of the squash formatter and persisted", ()
   assert.ok(JSON.parse(read("manifest.json")).content_scripts[0].js.includes("features/commits/default-merge-method.js"));
 });
 
-async function mountChooser({ disabled = false, grouped = true, selected = false, open = false } = {}) {
+async function mountChooser({ disabled = false, grouped = true, selected = false, replacements = 0, replacementStartsOpen = false, delayMenu = false, open = false } = {}) {
   const element = (attributes = {}) => ({
     isConnected: true,
     getClientRects: () => [1],
@@ -57,12 +57,27 @@ async function mountChooser({ disabled = false, grouped = true, selected = false
   const menu = { ...element(), querySelectorAll: () => [option] };
   let optionClicks = 0;
   let triggerClicks = 0;
-  const trigger = { ...element({ "aria-label": "Select merge method", "aria-controls": "merge-menu" }) };
+  let trigger = { ...element({ "aria-label": "Select merge method", "aria-controls": "merge-menu" }) };
   const group = { querySelectorAll: () => [primary, trigger] };
-  trigger.closest = selector => grouped && selector.includes('data-component="ButtonGroup"') ? group : null;
-  trigger.click = () => { triggerClicks++; open = !open; };
+  let remainingReplacements = replacements;
+  function setupTrigger() {
+    trigger.closest = selector => grouped && selector.includes('data-component="ButtonGroup"') ? group : null;
+    trigger.click = () => {
+      triggerClicks++;
+      if (remainingReplacements > 0) {
+        remainingReplacements--;
+        trigger.isConnected = false;
+        open = replacementStartsOpen;
+        trigger = element({ "aria-label": "Select merge method", "aria-controls": "merge-menu" });
+        setupTrigger();
+        return;
+      }
+      if (!delayMenu) open = !open;
+    };
+  }
+  setupTrigger();
   option.click = () => { optionClicks++; open = false; };
-  let rescan;
+  let rescan, trustedClick;
   const source = fs.readFileSync(path.join(__dirname, "../../features/commits/default-merge-method.js"), "utf8");
   vm.runInNewContext(source, {
     location: { pathname: "/owner/repo/pull/73" },
@@ -70,7 +85,7 @@ async function mountChooser({ disabled = false, grouped = true, selected = false
       readyState: "complete",
       getElementById: () => open ? menu : null,
       querySelectorAll: selector => selector.startsWith("button") ? [trigger] : [],
-      addEventListener() {},
+      addEventListener(name, callback) { if (name === "click") trustedClick = callback; },
     },
     window: { addEventListener() {} },
     MutationObserver: class { constructor(callback) { rescan = callback; } observe() {} },
@@ -85,6 +100,12 @@ async function mountChooser({ disabled = false, grouped = true, selected = false
   return {
     get state() { return { open, triggerClicks, optionClicks }; },
     async enableMerge() { primary.disabled = false; rescan(); await settle(); },
+    async chooseManually() {
+      trustedClick({ isTrusted: true, target: { closest: () => trigger } });
+      open = true;
+      rescan();
+      await settle();
+    },
   };
 }
 
@@ -103,4 +124,26 @@ test("an automatically opened chooser closes even if the preferred method was al
 test("an already open chooser stays under the user's control", async () => {
   const page = await mountChooser({ open: true });
   assert.deepEqual(page.state, { open: true, triggerClicks: 0, optionClicks: 0 });
+});
+
+test("the preference is applied after GitHub replaces the automatically opened chooser", async () => {
+  const page = await mountChooser({ replacements: 1 });
+  assert.deepEqual(page.state, { open: false, triggerClicks: 2, optionClicks: 1 });
+});
+
+test("replacement recovery is bounded to one retry", async () => {
+  const page = await mountChooser({ replacements: 3 });
+  assert.deepEqual(page.state, { open: false, triggerClicks: 2, optionClicks: 0 });
+});
+
+test("an open replacement chooser is left under the user's control", async () => {
+  const page = await mountChooser({ replacements: 1, replacementStartsOpen: true });
+  assert.deepEqual(page.state, { open: true, triggerClicks: 1, optionClicks: 0 });
+});
+
+test("trusted use of the trigger cancels a pending automatic selection", async () => {
+  const page = await mountChooser({ delayMenu: true });
+  assert.deepEqual(page.state, { open: false, triggerClicks: 1, optionClicks: 0 });
+  await page.chooseManually();
+  assert.deepEqual(page.state, { open: true, triggerClicks: 1, optionClicks: 0 });
 });
