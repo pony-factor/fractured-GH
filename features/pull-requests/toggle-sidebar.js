@@ -22,6 +22,7 @@
   let active = null;
   let observer = null;
   let queued = false;
+  let observedPath = '';
 
   function onConversation() {
     return /^\/[^/]+\/[^/]+\/pull\/\d+\/?$/.test(location.pathname);
@@ -63,16 +64,22 @@
         || sidebar.closest(PANE)
         || sidebar;
       let layout = column.parentElement;
-      // Follow GitHub's legacy Layout grid and newer wrapping flex containers.
+      // A nested preview can put the whole overview inside a PageLayout.Content
+      // wrapper. Skip any candidate that also contains the sidebar, then find
+      // the actual sibling columns instead of selecting the first match.
       while (layout && layout !== document.body) {
-        const found = layout.querySelector(CONTENT);
-        const main = found?.closest('[data-component="PageLayout.Content"], [data-component="SplitPageLayout.Content"], [class*="prc-PageLayout-Content-"]') || found;
-        if (main && !column.contains(main) && !main.contains(column)) {
-          // Hide the entire grid/flex child, not only an inner sidebar widget.
-          while (column.parentElement && column.parentElement !== layout) {
-            column = column.parentElement;
-          }
-          return { layout, main, column };
+        let sidebarChild = column;
+        while (sidebarChild.parentElement && sidebarChild.parentElement !== layout) {
+          sidebarChild = sidebarChild.parentElement;
+        }
+        for (const found of layout.querySelectorAll(CONTENT)) {
+          if (column.contains(found) || found.contains(column)) continue;
+          const wrapper = found.closest('[data-component="PageLayout.Content"], [data-component="SplitPageLayout.Content"], [class*="prc-PageLayout-Content-"]');
+          const main = wrapper && layout.contains(wrapper) && !wrapper.contains(column) ? wrapper : found;
+          let mainChild = main;
+          while (mainChild.parentElement && mainChild.parentElement !== layout) mainChild = mainChild.parentElement;
+          if (mainChild.parentElement !== layout || sidebarChild === mainChild) continue;
+          return { layout, main, column: sidebarChild };
         }
         layout = layout.parentElement;
       }
@@ -168,9 +175,16 @@
   }
 
   function onRouteChange() {
-    if (enabled && onConversation()) {
+    observedPath = location.pathname;
+    // React's pushState navigation may not dispatch a Turbo/PJAX event.
+    // Observe even when outside a PR, but only schedule work when the route
+    // changes or a PR conversation is being rendered.
+    if (enabled) {
       if (!observer && document.documentElement) {
-        observer = new MutationObserver(schedule);
+        observer = new MutationObserver(() => {
+          if (observedPath !== location.pathname) onRouteChange();
+          else if (onConversation()) schedule();
+        });
         observer.observe(document.documentElement, { childList: true, subtree: true });
       }
     } else {

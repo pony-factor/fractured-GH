@@ -210,7 +210,7 @@
       if (!labelMatches(candidate, label)) continue;
       const field = candidate.control
         || candidate.querySelector('input[type="checkbox"], [role="checkbox"]')
-        || (candidate.htmlFor && document.getElementById(candidate.htmlFor));
+        || (candidate.htmlFor && container.getElementById?.(candidate.htmlFor));
       if (field && (field.type === 'checkbox' || field.getAttribute('role') === 'checkbox')) {
         return field;
       }
@@ -309,18 +309,19 @@
     await pause(1500);
   }
 
-  async function configureGeneralSettings(warnings) {
-    const targets = [
-      { label: 'Projects', names: ['repository[has_projects]', 'has_projects'], checked: false },
-      { label: 'Wikis', names: ['repository[has_wiki]', 'has_wiki'], checked: false },
-      {
-        label: 'Automatically delete head branches',
-        names: ['repository[delete_branch_on_merge]', 'delete_branch_on_merge'],
-        checked: true,
-      },
-    ];
+  const generalSettings = [
+    { label: 'Issues', names: ['repository[has_issues]', 'has_issues'], checked: true },
+    { label: 'Projects', names: ['repository[has_projects]', 'has_projects'], checked: false },
+    { label: 'Wikis', names: ['repository[has_wiki]', 'has_wiki'], checked: false },
+    {
+      label: 'Automatically delete head branches',
+      names: ['repository[delete_branch_on_merge]', 'delete_branch_on_merge'],
+      checked: true,
+    },
+  ];
 
-    for (const target of targets) {
+  async function configureGeneralSettings(warnings) {
+    for (const target of generalSettings) {
       const field = await waitFor(() => findCheckbox(document, target.label, target.names), 4000);
       if (!field) {
         warnings.push(target.label + ' setting not found');
@@ -346,13 +347,7 @@
         return;
       }
       const saved = new DOMParser().parseFromString(await response.text(), 'text/html');
-      const expected = [
-        ['Projects', ['repository[has_projects]', 'has_projects'], false],
-        ['Wikis', ['repository[has_wiki]', 'has_wiki'], false],
-        ['Automatically delete head branches',
-          ['repository[delete_branch_on_merge]', 'delete_branch_on_merge'], true],
-      ];
-      for (const [label, names, checked] of expected) {
+      for (const { label, names, checked } of generalSettings) {
         const field = findCheckbox(saved, label, names);
         if (!field || isChecked(field) !== checked) warnings.push(label + ' did not persist');
       }
