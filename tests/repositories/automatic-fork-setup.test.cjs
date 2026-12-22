@@ -158,3 +158,92 @@ test('disabled wiki already off satisfies the preference without a warning or cl
   assert.equal(setCheckbox(field, false), true);
   assert.equal(setCheckbox(field, true), false);
 });
+
+const vm = require('node:vm');
+const { readFileSync } = require('node:fs');
+const setupSource = readFileSync(
+  require.resolve('../../features/repositories/automatic-fork-setup.js'), 'utf8',
+);
+
+async function runForkSettings({ checked, savedChecked, enabled = true, path = '/me/fork/settings' }) {
+  let now = Date.now();
+  let issueClicks = 0;
+  let savedReads = 0;
+  const pending = 'fractured:new-fork-setup-pending';
+  const result = 'fractured:new-fork-setup-result';
+  const storage = new Map([[pending, JSON.stringify({
+    stage: 'settings', repository: 'me/fork', kind: 'fork', createdAt: now, warnings: [],
+  })]]);
+  function checkbox(value, onClick) {
+    return {
+      type: 'checkbox', checked: value, getAttribute() { return null; },
+      click() { this.checked = !this.checked; onClick?.(); },
+    };
+  }
+  const issue = checkbox(checked, () => { issueClicks++; });
+  const savedIssue = checkbox(savedChecked);
+  const matchedNames = {
+    'repository[has_projects]': checkbox(false),
+    'repository[has_wiki]': checkbox(false),
+    'repository[delete_branch_on_merge]': checkbox(true),
+  };
+  const namedField = selector => matchedNames[/^input\[name="(.+)"\]$/.exec(selector)?.[1]];
+  const document = {
+    readyState: 'complete', addEventListener() {},
+    querySelector: namedField,
+    querySelectorAll: () => [{ textContent: 'Issues Track bugs and tasks', control: issue }],
+  };
+  const savedDocument = {
+    querySelector: namedField,
+    querySelectorAll: () => [{ textContent: 'Issues', htmlFor: 'saved-issues', querySelector: () => null }],
+    getElementById: id => id === 'saved-issues' ? savedIssue : null,
+  };
+  const navigations = [];
+  vm.runInNewContext(setupSource, {
+    window: { addEventListener() {} }, document, URL,
+    chrome: { storage: { local: { async get() { return { autoSetupNewForks: enabled }; } } } },
+    sessionStorage: {
+      getItem: key => storage.get(key),
+      setItem: (key, value) => storage.set(key, value),
+      removeItem: key => storage.delete(key),
+    },
+    location: { pathname: path, assign: destination => navigations.push(destination) },
+    Date: { now: () => now },
+    setTimeout(callback, duration) { now += duration; queueMicrotask(callback); },
+    async fetch(url, options) {
+      assert.equal(url, '/me/fork/settings');
+      assert.equal(options.cache, 'no-store');
+      savedReads++;
+      return { ok: true, url: 'https://github.com' + url, async text() { return ''; } };
+    },
+    DOMParser: class { parseFromString() { return savedDocument; } },
+  });
+  await new Promise(resolve => setImmediate(resolve));
+  return { issueClicks, savedReads, navigations, result: JSON.parse(storage.get(result) || 'null') };
+}
+
+test('new fork setup enables Issues only when off and verifies the saved settings', async () => {
+  const initialOff = await runForkSettings({ checked: false, savedChecked: true });
+  assert.equal(initialOff.issueClicks, 1);
+  assert.equal(initialOff.savedReads, 1);
+  assert.deepEqual(initialOff.navigations, ['/me/fork']);
+  assert.deepEqual(initialOff.result.warnings, []);
+  const initialOn = await runForkSettings({ checked: true, savedChecked: true });
+  assert.equal(initialOn.issueClicks, 0);
+  assert.deepEqual(initialOn.result.warnings, []);
+});
+
+test('new fork setup reports when Issues fails to persist', async () => {
+  const outcome = await runForkSettings({ checked: false, savedChecked: false });
+  assert.equal(outcome.issueClicks, 1);
+  assert.deepEqual(outcome.result.warnings, ['Issues did not persist']);
+});
+
+test('Issues setup stays gated by the preference and exact repository settings page', async () => {
+  for (const options of [{ enabled: false }, { path: '/other/repo/settings' }]) {
+    const outcome = await runForkSettings({ checked: false, savedChecked: false, ...options });
+    assert.equal(outcome.issueClicks, 0);
+    assert.equal(outcome.savedReads, 0);
+    assert.equal(outcome.result, null);
+  }
+});
