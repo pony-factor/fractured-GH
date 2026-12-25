@@ -59,6 +59,8 @@ const excludeOrganizationNotificationsInput = document.getElementById('exclude-o
 const notificationOrganizationsList = document.getElementById('notification-organizations');
 const addNotificationOrganizationButton = document.getElementById('add-notification-organization');
 const notificationOrganizationTemplate = document.getElementById('notification-organization-template');
+const priorityPullRequestsInput = document.getElementById('priority-pull-requests');
+const priorityInboxAccountsInput = document.getElementById('priority-inbox-accounts');
 const mutedInboxAccountsList = document.getElementById('muted-inbox-accounts');
 const deleteMergedInboxBranchesInput = document.getElementById('delete-merged-inbox-branches');
 const mergedBranchCleanupAuthorsInput = document.getElementById('merged-branch-cleanup-authors');
@@ -461,6 +463,8 @@ async function loadSettings() {
     excludeOrganizationNotificationsFromMainInbox: false,
     notificationOrganizations: [],
     mutedInboxAccounts: [],
+    priorityPullRequests: [],
+    priorityInboxAccounts: [],
     deleteMergedInboxBranches: false,
     mergedBranchCleanupAuthors: [],
     userNicknamesEnabled: true,
@@ -541,6 +545,10 @@ async function loadSettings() {
   const mutedInboxAccounts = Array.isArray(settings.mutedInboxAccounts)
     ? settings.mutedInboxAccounts.map(normalizeUsername).filter(Boolean)
     : [];
+  const priority = globalThis.fracturedPriorityNotifications;
+  priorityPullRequestsInput.value = priority.normalizeList(settings.priorityPullRequests, priority.normalizePull)
+    .map(value => value.replace(/\/pull\/(\d+)$/, '#$1')).join('\n');
+  priorityInboxAccountsInput.value = priority.normalizeList(settings.priorityInboxAccounts, priority.normalizeAccount).join('\n');
   mutedInboxAccountsList.replaceChildren();
   for (const account of mutedInboxAccounts) addMutedInboxAccountRow(account);
   updateMutedInboxAccountsEmptyState();
@@ -601,6 +609,24 @@ async function saveSettings() {
   }
   spellcheckProjectUrlInput.setCustomValidity('');
   const notificationOrganizations = notificationOrganizationsFromRows();
+  const priority = globalThis.fracturedPriorityNotifications;
+  const pulls = priorityPullRequestsInput.value.split(/\r?\n/).map(value => value.trim()).filter(Boolean);
+  const accounts = priorityInboxAccountsInput.value.split(/\r?\n/).map(value => value.trim()).filter(Boolean);
+  for (const [input, values, normalize, error] of [
+    [priorityPullRequestsInput, pulls, priority.normalizePull, 'Use a GitHub PR URL or owner/repo#123 on every line.'],
+    [priorityInboxAccountsInput, accounts, priority.normalizeAccount, 'Use a GitHub username or profile URL on every line.'],
+  ]) {
+    const invalid = values.some(value => !normalize(value));
+    input.setCustomValidity(invalid ? error : '');
+    if (invalid) {
+      status.textContent = error;
+      status.dataset.state = 'error';
+      input.reportValidity();
+      return;
+    }
+  }
+  const priorityPullRequests = priority.normalizeList(pulls, priority.normalizePull);
+  const priorityInboxAccounts = priority.normalizeList(accounts, priority.normalizeAccount);
   const mutedInboxAccounts = mutedInboxAccountsFromRows();
   const userNicknames = userNicknamesFromRows();
   const mutedUsers = mutedUsersFromRows();
@@ -661,6 +687,8 @@ async function saveSettings() {
     excludeOrganizationNotificationsFromMainInbox: excludeOrganizationNotificationsInput.checked,
     notificationOrganizations,
     mutedInboxAccounts,
+    priorityPullRequests,
+    priorityInboxAccounts,
     deleteMergedInboxBranches: deleteMergedInboxBranchesInput.checked,
     mergedBranchCleanupAuthors: [...new Set(
       mergedBranchCleanupAuthorsInput.value.split(',').map(normalizeUsername).filter(Boolean),
@@ -737,6 +765,8 @@ organizationInboxesUnreadOnlyInput.addEventListener('change', () => void saveSet
 notificationDotColorInput.addEventListener('change', () => void saveNotificationDotColor(notificationDotColorInput.value));
 resetNotificationDotColorButton.addEventListener('click', () => void saveNotificationDotColor(''));
 excludeOrganizationNotificationsInput.addEventListener('change', () => void saveSettings());
+priorityPullRequestsInput.addEventListener('change', () => void saveSettings());
+priorityInboxAccountsInput.addEventListener('change', () => void saveSettings());
 deleteMergedInboxBranchesInput.addEventListener('change', () => void saveSettings());
 mergedBranchCleanupAuthorsInput.addEventListener('change', () => void saveSettings());
 addMutedInboxAccountButton.addEventListener('click', () => {

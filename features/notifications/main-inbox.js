@@ -103,13 +103,13 @@
     return next;
   }
 
-  async function hasVisibleUnread(organizations, { origin, fetchPage, parsePage, signal }) {
+  async function hasVisibleUnread(organizations, { origin, fetchPage, parsePage, signal, isPriority = () => false }) {
     let page = new URL('/notifications?query=is%3Aunread', origin);
     const visited = new Set();
     while (page && !visited.has(page.href)) {
       visited.add(page.href);
       const inbox = await fetchInboxPage(page, { fetchPage, parsePage, signal });
-      if ([...inbox.querySelectorAll(ROW_SELECTOR)].some((row) => !organizations.has(notificationOwner(row)))) {
+      if ([...inbox.querySelectorAll(ROW_SELECTOR)].some((row) => isPriority(row) || !organizations.has(notificationOwner(row)))) {
         return true;
       }
 
@@ -123,6 +123,10 @@
     module.exports = { normalizeOrganizations, isMainInbox, ownerFromHref, notificationOwner, hasVisibleUnread, nextInboxPage, flattenDateGroups };
     return;
   }
+
+  const priorityApi = globalThis.fracturedPriorityNotifications;
+  let priority = null;
+  const isPriority = row => Boolean(priorityApi?.matches(row, priority));
 
   let enabled = false;
   let exclude = false;
@@ -177,7 +181,7 @@
     for (const group of page.querySelectorAll(GROUP_SELECTOR)) {
       for (const row of group.querySelectorAll(ROW_SELECTOR)) {
         const id = row.getAttribute('data-notification-id');
-        if (organizations.has(notificationOwner(row)) || (id && knownIds.has(id))) {
+        if ((!isPriority(row) && organizations.has(notificationOwner(row))) || (id && knownIds.has(id))) {
           row.remove();
         } else {
           if (id) knownIds.add(id);
@@ -335,6 +339,7 @@
         fetchPage: (url, options) => window.fetch(url, options),
         parsePage: (markup) => new DOMParser().parseFromString(markup, 'text/html'),
         signal: request.signal,
+        isPriority,
       });
       if (unreadRequest === request) {
         unread = result;
@@ -357,14 +362,14 @@
     for (const [row, placeholder] of excludedRows) {
       if (!placeholder.isConnected) {
         excludedRows.delete(row);
-      } else if (!shouldExclude || !organizations.has(notificationOwner(row))) {
+      } else if (!shouldExclude || isPriority(row) || !organizations.has(notificationOwner(row))) {
         placeholder.replaceWith(row);
         excludedRows.delete(row);
       }
     }
     // GitHub's bulk selection includes CSS-hidden rows, so keep excluded rows off the live list.
     for (const row of document.querySelectorAll(ROW_SELECTOR)) {
-      if (!shouldExclude || !organizations.has(notificationOwner(row))) continue;
+      if (!shouldExclude || isPriority(row) || !organizations.has(notificationOwner(row))) continue;
       const placeholder = document.createComment('Excluded organization notification');
       row.replaceWith(placeholder);
       excludedRows.set(row, placeholder);
@@ -382,7 +387,9 @@
       organizationNotificationInboxesEnabled: false,
       excludeOrganizationNotificationsFromMainInbox: false,
       notificationOrganizations: [],
+      ...priorityApi?.SETTINGS,
     });
+    priority = priorityApi?.preferences(settings);
     stopPagination();
     enabled = Boolean(settings.organizationNotificationInboxesEnabled);
     exclude = Boolean(settings.excludeOrganizationNotificationsFromMainInbox);
@@ -399,7 +406,7 @@
     if (areaName !== 'local') return;
     if (changes.organizationNotificationInboxesEnabled
       || changes.excludeOrganizationNotificationsFromMainInbox
-      || changes.notificationOrganizations) void loadSettings();
+      || changes.notificationOrganizations || changes.priorityPullRequests || changes.priorityInboxAccounts) void loadSettings();
   });
 
   function onNavigation() {
