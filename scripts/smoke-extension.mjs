@@ -549,3 +549,5 @@ try {
   await context?.close();
   rmSync(profilePath, { recursive: true, force: true });
 }
+
+await import("./smoke-priority-notifications.mjs");

@@ -291,7 +291,8 @@ button.settings-category-tab[aria-selected="true"] {
 }
 
 input[type="text"],
-input[type="url"] {
+input[type="url"],
+textarea {
   background: light-dark(#ffffff, #010409);
   border: 1px solid light-dark(#d0d7de, #3d444d);
   border-radius: 6px;
@@ -303,7 +304,8 @@ input[type="url"] {
 }
 
 input[type="text"]:focus,
-input[type="url"]:focus {
+input[type="url"]:focus,
+textarea:focus {
   border-color: #2da44e;
   box-shadow: 0 0 0 1px #2da44e;
   outline: 0;

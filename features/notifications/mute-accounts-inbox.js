@@ -310,6 +310,12 @@
     return;
   }
 
+  const priorityApi = globalThis.fracturedPriorityNotifications;
+  let priority = null;
+  let settingsGeneration = 0;
+  let settingsReady = false;
+  const isPriority = row => Boolean(priorityApi?.matches(row, priority));
+
   let mutedAccounts = new Set();
   let cleanupAuthors = null;
   let refreshTimer = null;
@@ -516,16 +522,19 @@
 
   async function checkVisibleInbox() {
     const viewer = signedInAccount();
-    if ((!mutedAccounts.size && !viewer) || !isInbox(window.location)) return;
+    if (!settingsReady || (!mutedAccounts.size && !viewer) || !isInbox(window.location)) return;
+    const generation = settingsGeneration;
     pruneRetryCaches();
     const accounts = mutedAccounts;
     const pageUrl = window.location.href;
     for (const row of document.querySelectorAll(ROW_SELECTOR)) {
-      if (accounts !== mutedAccounts || pageUrl !== window.location.href) return;
+      if (generation !== settingsGeneration || accounts !== mutedAccounts || pageUrl !== window.location.href) return;
       await cleanInboxBranch(row, viewer);
+      if (isPriority(row)) continue;
       const key = attemptKey(row);
       if (!key || !await matchesMutedNotification(row, accounts, viewer)) continue;
-      if (accounts !== mutedAccounts || pageUrl !== window.location.href || viewer !== signedInAccount()) return;
+      if (generation !== settingsGeneration || accounts !== mutedAccounts || pageUrl !== window.location.href || viewer !== signedInAccount()) return;
+      if (isPriority(row)) continue;
       if (row.isConnected === false || attemptKey(row) !== key) continue;
       const button = doneButton(row);
       if (!button || !mayAttempt(row)) continue;
@@ -543,9 +552,10 @@
   async function pollInbox() {
     pruneRetryCaches();
     const viewer = signedInAccount();
-    if ((!mutedAccounts.size && !viewer) || polling || document.hidden || window.location.hostname !== 'github.com'
+    if (!settingsReady || (!mutedAccounts.size && !viewer) || polling || document.hidden || window.location.hostname !== 'github.com'
       || isInbox(window.location)) return;
     polling = true;
+    const generation = settingsGeneration;
     try {
       const response = await window.fetch('/notifications?query=is%3Aunread', {
         credentials: 'same-origin',
@@ -558,9 +568,11 @@
       let completed = 0;
       for (const row of page.querySelectorAll(ROW_SELECTOR)) {
         if (completed >= MAX_DONE_PER_POLL) break;
-        if (accounts !== mutedAccounts) break;
+        if (generation !== settingsGeneration || accounts !== mutedAccounts) break;
+        if (isPriority(row)) continue;
         if (!await matchesMutedNotification(row, accounts, viewer)) continue;
-        if (accounts !== mutedAccounts || isInbox(window.location) || viewer !== signedInAccount()) break;
+        if (generation !== settingsGeneration || accounts !== mutedAccounts || isInbox(window.location) || viewer !== signedInAccount()) break;
+        if (isPriority(row)) continue;
         const body = createDoneRequest(row, page);
         if (!body || !mayAttempt(row)) continue;
         const result = await window.fetch(DONE_PATH, {
@@ -586,11 +598,17 @@
   }
 
   async function loadSettings() {
+    const generation = ++settingsGeneration;
+    settingsReady = false;
     const settings = await chrome.storage.local.get({
       mutedInboxAccounts: [],
       deleteMergedInboxBranches: false,
       mergedBranchCleanupAuthors: [],
+      ...priorityApi?.SETTINGS,
     });
+    if (generation !== settingsGeneration) return;
+    priority = priorityApi?.preferences(settings);
+    settingsReady = true;
     mutedAccounts = new Set(
       (Array.isArray(settings.mutedInboxAccounts) ? settings.mutedInboxAccounts : [])
         .map(normalizeAccount).filter(Boolean),
@@ -606,7 +624,8 @@
 
   chrome.storage.onChanged.addListener((changes, area) => {
     if (area !== 'local' || !(changes.mutedInboxAccounts
-      || changes.deleteMergedInboxBranches || changes.mergedBranchCleanupAuthors)) return;
+      || changes.deleteMergedInboxBranches || changes.mergedBranchCleanupAuthors
+      || changes.priorityPullRequests || changes.priorityInboxAccounts)) return;
     void loadSettings();
   });
 

@@ -189,6 +189,8 @@ test('uses native Done for muted comment authors, mergers and commit ranges in a
     row(['/apps/vercel']),
     row(['/bob', '/apps/vercel'], { id: '127' }),
     row(['/alice'], { id: '125' }),
+    row(['/alice'], { id: '141', href: '/owner/repo/pull/31?notification_referrer_id=NT_31' }),
+    row(['/priority-user'], { id: '142', href: '/owner/repo/issues/12?notification_referrer_id=NT_142' }),
     row(['/kefania-pony%5Bbot%5D'], { id: '124' }),
     row(mixed, { id: 'NT_kwHO_123-abc', more: '+1', href: linkedComment(12, 123) }),
     row(mixed, { id: '129', href: linkedComment(8, 456) }),
@@ -265,6 +267,7 @@ test('uses native Done for muted comment authors, mergers and commit ranges in a
     await flush();
   };
   vm.runInNewContext(script, {
+    fracturedPriorityNotifications: require('../../features/notifications/priority.js'),
     window, document, chrome: { storage: {
       local: { get: async () => settings },
       onChanged: { addListener: (fn) => { handlers.storage = fn; } },
@@ -287,11 +290,11 @@ test('uses native Done for muted comment authors, mergers and commit ranges in a
   await runTimers();
   assert.deepEqual(rows.map((r) => r.checkedButton.clicks), Array(rows.length).fill(0));
 
-  settings = { muteInboxAccountsEnabled: false, mutedInboxAccounts: ['vercel[bot]', 'kefania-pony[bot]', 'alice', 'netlify', 'lindsey-pony'] };
+  settings = { muteInboxAccountsEnabled: false, priorityPullRequests: ['owner/repo#31'], priorityInboxAccounts: ['priority-user'], mutedInboxAccounts: ['vercel[bot]', 'kefania-pony[bot]', 'alice', 'netlify', 'lindsey-pony', 'priority-user'] };
   handlers.storage({ mutedInboxAccounts: {} }, 'local');
   await flush();
   await runTimers();
-  const expected = [1, 0, 1, 1, 1, 0, 0, 0, 1, 0, 0, 1, 0, 1, 1, 0];
+  const expected = [1, 0, 1, 0, 0, 1, 1, 0, 0, 0, 1, 0, 0, 1, 0, 1, 1, 0];
   assert.deepEqual(rows.map((r) => r.checkedButton.clicks), expected);
   assert.deepEqual(fetched, [
     ['/blocktransfer/issuer-disclosures/pull/12', 'same-origin'],

@@ -19,6 +19,8 @@ const DEFAULT_SETTINGS = {
   ownerAvatarHeaderEnabled: true,
   organizationNotificationInboxesEnabled: false,
   notificationOrganizations: [],
+  priorityPullRequests: [],
+  priorityInboxAccounts: [],
   userNicknamesEnabled: true,
   rainbowOwnMentionsEnabled: false,
   userNicknames: [],

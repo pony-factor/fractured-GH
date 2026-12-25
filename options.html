@@ -155,6 +155,19 @@
         </details>
 
         <details class="settings-foldout" open>
+          <summary><span>Priority notifications</span></summary>
+          <div class="foldout-body">
+            <p class="help setup-note">Priority notifications stay in your inbox even if Fractured would exclude or automatically mark them Done. Unread matches display a dismissible popup on the active GitHub page, even while inbox buttons are hidden. Each update is shown once across your tabs.</p>
+            <label for="priority-pull-requests">Priority pull requests (one per line)</label>
+            <textarea id="priority-pull-requests" rows="3" spellcheck="false" placeholder="owner/repo#123"></textarea>
+            <small class="help">Use a GitHub pull request URL or owner/repo#123.</small>
+            <label for="priority-inbox-accounts">Priority GitHub users (one per line)</label>
+            <textarea id="priority-inbox-accounts" rows="3" spellcheck="false" placeholder="@username"></textarea>
+            <small class="help">Matches named participants visible on GitHub's notification, not an inferred last actor. Use a username or GitHub profile URL.</small>
+          </div>
+        </details>
+
+        <details class="settings-foldout" open>
           <summary><span>Merged branch cleanup</span></summary>
           <div class="foldout-body">
             <label class="preference">
@@ -1093,6 +1106,7 @@
       </div>
     </template>
 
+    <script src="features/notifications/priority.js"></script>
     <script src="options.js"></script>
     <script src="options-page.js"></script>
   </body>
