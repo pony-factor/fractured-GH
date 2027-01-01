@@ -498,6 +498,10 @@
     const mapping = nicknameByUsername.get(username.toLowerCase());
     const nicknameFirstName = firstWord(mapping?.nickname);
     if (nicknameFirstName) return nicknameFirstName;
+    if (/\[bot\]$/i.test(username)) {
+      const name = username.slice(0, -5).split('-')[0];
+      return name.charAt(0).toUpperCase() + name.slice(1);
+    }
     return fetchedProfileFirstName(username);
   }
 
@@ -646,6 +650,32 @@
     }
   }
 
+  async function applyOverviewCreator() {
+    if (!conversationFirstNamesEnabled || !/^\/[^/]+\/[^/]+\/pull\/\d+\/?$/.test(location.pathname)) return;
+    const heading = [...document.querySelectorAll('h2')].find((element) => element.textContent.trim() === 'Description');
+    const section = heading?.closest('section, [aria-labelledby], [aria-label="Description"]')
+      || heading?.parentElement?.parentElement;
+    if (!section || !/^Description\s*Created\s*by/i.test(section.textContent.trim())) return;
+
+    const walker = document.createTreeWalker(section, NodeFilter.SHOW_TEXT);
+    while (walker.nextNode()) {
+      const node = walker.currentNode;
+      if (node.parentElement?.closest(CONVERSATION_BODY_SELECTOR)) return;
+      const username = node.textContent.trim();
+      if (!/^[a-z\d-]+(?:\[bot\])?$/i.test(username) || !node.parentElement?.closest('a, button, span, strong, b')) continue;
+      if (node.parentElement.closest(`a, [${CONVERSATION_NAME_ATTR}], [${NICKNAME_ATTR}]`)) return;
+      const before = document.createRange();
+      before.setStart(section, 0);
+      before.setEndBefore(node);
+      if (!/Created\s*by\s*$/i.test(before.toString())) continue;
+      const name = await firstNameForUser(username);
+      if (name && enabled && conversationFirstNamesEnabled && node.isConnected && node.textContent.trim() === username) {
+        replaceConversationTextNode(node, username, name);
+      }
+      return;
+    }
+  }
+
   function processTree(root = document) {
     if (!enabled) return;
 
@@ -666,6 +696,7 @@
     }
 
     void applyNicknameToCurrentProfile();
+    if (root === document) void applyOverviewCreator();
   }
 
   function queueRefresh() {
@@ -683,6 +714,10 @@
 
     observer = new MutationObserver((mutations) => {
       if (!enabled) return;
+      if (conversationFirstNamesEnabled && mutations.some(({ target }) =>
+        target.parentElement?.closest('[aria-labelledby], section, [aria-label="Description"]'))) {
+        void applyOverviewCreator();
+      }
 
       for (const mutation of mutations) {
         if (mutation.type === 'attributes') {
