@@ -45,6 +45,7 @@ const compactTopRightActionsInput = document.getElementById('compact-top-right-a
 const hideNotificationsButtonInput = document.getElementById('hide-notifications-button');
 const hideSuggestedWorkflowsInput = document.getElementById('hide-suggested-workflows');
 const hideRepositoryLanguagesInput = document.getElementById('hide-repository-languages');
+const hideCommitHashCopyInput = document.getElementById('hide-commit-hash-copy');
 const hideRepositoryInsightsInput = document.getElementById('hide-repository-insights');
 const hideRepositoryCustomPropertiesInput = document.getElementById('hide-repository-custom-properties');
 const hideReportRepositoryInput = document.getElementById('hide-report-repository');
@@ -451,6 +452,7 @@ async function loadSettings() {
     hideNotificationsButton: false,
     hideSuggestedWorkflows: false,
     hideRepositoryLanguages: false,
+    hideCommitHashCopy: false,
     hideRepositoryInsights: false,
     hideRepositoryCustomProperties: false,
     hideReportRepository: false,
@@ -522,6 +524,7 @@ async function loadSettings() {
   hideNotificationsButtonInput.checked = settings.hideNotificationsButton === true;
   hideSuggestedWorkflowsInput.checked = Boolean(settings.hideSuggestedWorkflows);
   hideRepositoryLanguagesInput.checked = Boolean(settings.hideRepositoryLanguages);
+  hideCommitHashCopyInput.checked = Boolean(settings.hideCommitHashCopy);
   hideRepositoryInsightsInput.checked = Boolean(settings.hideRepositoryInsights);
   hideRepositoryCustomPropertiesInput.checked = Boolean(settings.hideRepositoryCustomProperties);
   hideReportRepositoryInput.checked = Boolean(settings.hideReportRepository);
@@ -676,6 +679,7 @@ async function saveSettings() {
     hideNotificationsButton: hideNotificationsButtonInput.checked,
     hideSuggestedWorkflows: hideSuggestedWorkflowsInput.checked,
     hideRepositoryLanguages: hideRepositoryLanguagesInput.checked,
+    hideCommitHashCopy: hideCommitHashCopyInput.checked,
     hideRepositoryInsights: hideRepositoryInsightsInput.checked,
     hideRepositoryCustomProperties: hideRepositoryCustomPropertiesInput.checked,
     hideReportRepository: hideReportRepositoryInput.checked,
@@ -754,6 +758,7 @@ compactTopRightActionsInput.addEventListener('change', () => void saveSettings()
 hideNotificationsButtonInput.addEventListener('change', () => void saveSettings());
 hideSuggestedWorkflowsInput.addEventListener('change', () => void saveSettings());
 hideRepositoryLanguagesInput.addEventListener('change', () => void saveSettings());
+hideCommitHashCopyInput.addEventListener('change', () => void saveSettings());
 hideRepositoryInsightsInput.addEventListener('change', () => void saveSettings());
 hideRepositoryCustomPropertiesInput.addEventListener('change', () => void saveSettings());
 hideReportRepositoryInput.addEventListener('change', () => void saveSettings());
