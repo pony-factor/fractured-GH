@@ -52,12 +52,15 @@ async function mountChooser({ disabled = false, grouped = true, selected = false
     closest: () => null,
     querySelector: () => null,
   });
-  const primary = { ...element(), textContent: "Squash and merge", disabled };
-  const option = { ...element({ "aria-checked": String(selected) }), textContent: "Rebase and merge" };
+  const primary = { ...element(), textContent: selected ? "Squash and merge" : "Merge pull request", disabled };
+  const option = { ...element({ "aria-checked": String(selected) }), textContent: "Squash and merge" };
   const menu = { ...element(), querySelectorAll: () => [option] };
   let optionClicks = 0;
   let triggerClicks = 0;
-  let trigger = { ...element({ "aria-label": "Select merge method", "aria-controls": "merge-menu" }) };
+  let trigger = {
+    ...element({ "aria-labelledby": "tooltip", "aria-controls": "merge-menu" }),
+    ownerDocument: { getElementById: id => id === "tooltip" ? { textContent: "Select merge method" } : null },
+  };
   const group = { querySelectorAll: () => [primary, trigger] };
   let remainingReplacements = replacements;
   function setupTrigger() {
@@ -84,14 +87,14 @@ async function mountChooser({ disabled = false, grouped = true, selected = false
     document: {
       readyState: "complete",
       getElementById: () => open ? menu : null,
-      querySelectorAll: selector => selector.startsWith("button") ? [trigger] : [],
+      querySelectorAll: selector => selector.includes("button[aria-labelledby]") ? [trigger] : [],
       addEventListener(name, callback) { if (name === "click") trustedClick = callback; },
     },
     window: { addEventListener() {} },
     MutationObserver: class { constructor(callback) { rescan = callback; } observe() {} },
     chrome: { storage: {
       onChanged: { addListener() {} },
-      local: { get: async () => ({ defaultMergeMethod: "rebase" }) },
+      local: { get: async () => ({ defaultMergeMethod: "squash" }) },
     } },
     queueMicrotask, setTimeout, clearTimeout,
   });

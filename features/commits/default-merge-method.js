@@ -1,7 +1,7 @@
 (() => {
   "use strict";
 
-  const TRIGGER = 'button[aria-label], button[title], summary[aria-label], summary[title]';
+  const TRIGGER = 'button[aria-label], button[aria-labelledby], button[title], summary[aria-label], summary[title]';
   const OPTION = '[role="menuitemradio"], [role="radio"], [role="option"], label';
   const MENU = '[role="menu"], [role="listbox"], [role="radiogroup"], details';
   const MERGE_GROUP = '[data-component="ButtonGroup"], .BtnGroup, [role="group"]';
@@ -35,7 +35,10 @@
   }
 
   function isTrigger(element) {
-    const label = element.getAttribute("aria-label") || element.getAttribute("title") || "";
+    const linkedLabel = element.getAttribute("aria-labelledby")?.trim().split(/\s+/)
+      .map(id => element.ownerDocument.getElementById(id)?.textContent)
+      .join(" ").trim();
+    const label = linkedLabel || element.getAttribute("aria-label") || element.getAttribute("title") || "";
     return /^(?:select|choose|change) (?:a |the )?merge (?:method|strategy)$/i.test(label.trim())
       && !element.closest('dialog, [role="dialog"], [aria-modal="true"]');
   }
