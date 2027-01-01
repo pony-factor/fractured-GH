@@ -8,7 +8,7 @@ const source = fs.readFileSync(
   path.join(__dirname, '../../features/pull-requests/toggle-sidebar.js'), 'utf8',
 );
 
-function setup({ modern = false, preview = false, nested = false, initialPath = '/owner/repo/pull/68' } = {}) {
+function setup({ modern = false, preview = false, nested = false, initialPath = '/owner/repo/pull/68', getError, missingStorage = false } = {}) {
   const settings = { pullRequestSidebarToggleEnabled: true, pullRequestSidebarCollapsed: false };
   const location = { pathname: initialPath };
   const listeners = new Map();
@@ -96,7 +96,7 @@ function setup({ modern = false, preview = false, nested = false, initialPath = 
   const document = {
     documentElement: root,
     body: {},
-    head: { append(node) { styles.set(node.id, node); } },
+    head: { append(node) { styles.set(node.id, node); node.remove = () => styles.delete(node.id); } },
     createElement() { return new Element(); },
     createElementNS() { return new Element(); },
     getElementById(id) { return styles.get(id) || null; },
@@ -105,19 +105,39 @@ function setup({ modern = false, preview = false, nested = false, initialPath = 
         : '#partial-discussion-sidebar') ? [sidebar] : [];
     },
     addEventListener(name, cb) { listeners.set(name, cb); },
+    removeEventListener(name, cb) { if (listeners.get(name) === cb) listeners.delete(name); },
   };
+  let setError;
+  let synchronousSetError = false;
+  const errors = [];
   const chrome = {
+    runtime: { id: 'test-extension' },
     storage: {
       local: {
-        async get(defaults) { return { ...defaults, ...settings }; },
-        async set(changes) { Object.assign(settings, changes); },
+        async get(defaults) { if (getError) throw getError; return { ...defaults, ...settings }; },
+        set(changes) {
+          if (setError) {
+            if (synchronousSetError) throw setError;
+            return Promise.reject(setError);
+          }
+          Object.assign(settings, changes);
+          return Promise.resolve();
+        },
       },
-      onChanged: { addListener(cb) { onChanged = cb; } },
+      onChanged: {
+        addListener(cb) { onChanged = cb; },
+        removeListener(cb) { if (onChanged === cb) onChanged = null; },
+      },
     },
   };
+  if (missingStorage) delete chrome.storage;
   vm.runInNewContext(source, {
     chrome, document, location, queueMicrotask,
-    window: { addEventListener(name, cb) { listeners.set(name, cb); } },
+    console: { error(...args) { errors.push(args); } },
+    window: {
+      addEventListener(name, cb) { listeners.set(name, cb); },
+      removeEventListener(name, cb) { if (listeners.get(name) === cb) listeners.delete(name); },
+    },
     MutationObserver: class {
       constructor(cb) { mutationCallback = cb; }
       observe() { observer = this; }
@@ -125,9 +145,11 @@ function setup({ modern = false, preview = false, nested = false, initialPath = 
     },
   });
   return {
-    settings, location, root, main, column, styles, listeners,
-    async settle() { await Promise.resolve(); await Promise.resolve(); },
-    async click() { main.children[0].children[0].onclick(); await Promise.resolve(); },
+    settings, location, root, main, column, styles, listeners, errors,
+    invalidate() { delete chrome.runtime.id; delete chrome.storage; },
+    failSet(error, synchronous = false) { setError = error; synchronousSetError = synchronous; },
+    async settle() { for (let i = 0; i < 5; i++) await Promise.resolve(); },
+    async click() { await main.children[0].children[0].onclick(); await Promise.resolve(); },
     button() { return main.children[0]?.children[0]; },
     async route(route) {
       location.pathname = route;
@@ -276,4 +298,82 @@ test('skips outer content wrappers containing the sidebar in nested preview layo
   assert.ok(app.main.attrs.has('data-fractured-pr-sidebar-main'));
   await app.click();
   assert.ok(app.root.getAttribute('data-fractured-pr-sidebar-collapsed'));
+});
+
+test('stale sidebar click cleans up when storage API disappears after reload', async () => {
+  const app = setup();
+  await app.settle();
+  await app.click();
+  const stale = app.button();
+  app.invalidate();
+  await assert.doesNotReject(async () => stale.onclick());
+  assert.equal(app.main.children.length, 0);
+  assert.equal(app.root.getAttribute('data-fractured-pr-sidebar-collapsed'), undefined);
+  assert.equal(app.observing(), false);
+  assert.equal(app.listeners.size, 0);
+  assert.equal(app.styles.size, 0);
+  assert.equal(app.settings.pullRequestSidebarCollapsed, true, 'stale click does not rewrite preferences');
+  await app.rerender();
+  assert.equal(app.main.children.length, 0);
+});
+
+test('synchronous invalidation during storage.set removes stale toggle', async () => {
+  const app = setup();
+  await app.settle();
+  app.failSet(new Error('Extension context invalidated.'), true);
+  await assert.doesNotReject(() => app.click());
+  assert.equal(app.main.children.length, 0);
+  assert.equal(app.observing(), false);
+  assert.equal(app.errors.length, 0);
+});
+
+test('rejected storage.set invalidation removes stale toggle without unhandled rejection', async () => {
+  const app = setup();
+  await app.settle();
+  app.failSet(new Error('Extension context invalidated.'));
+  await assert.doesNotReject(() => app.click());
+  assert.equal(app.main.children.length, 0);
+  assert.equal(app.observing(), false);
+  assert.equal(app.errors.length, 0);
+});
+
+test('missing storage at startup does not install listeners or controls', async () => {
+  const app = setup({ missingStorage: true });
+  await app.settle();
+  assert.equal(app.main.children.length, 0);
+  assert.equal(app.observing(), false);
+  assert.equal(app.listeners.size, 0);
+});
+
+test('storage.get invalidation does not resurrect stale controls', async () => {
+  const app = setup({ getError: new Error('Extension context invalidated.') });
+  await app.settle();
+  assert.equal(app.main.children.length, 0);
+  assert.equal(app.observing(), false);
+  assert.equal(app.listeners.size, 0);
+  assert.equal(app.errors.length, 0);
+});
+
+test('genuine storage failures are reported without treating them as invalidation', async () => {
+  const app = setup();
+  await app.settle();
+  const error = new Error('storage quota exceeded');
+  app.failSet(error);
+  await app.click();
+  assert.ok(app.button());
+  assert.equal(app.observing(), true);
+  assert.equal(app.errors.length, 1);
+  assert.equal(app.errors[0][1], error);
+});
+
+test('invalidation on a React mutation restores the sidebar without a click', async () => {
+  const app = setup({ modern: true });
+  await app.settle();
+  await app.click();
+  app.invalidate();
+  await app.rerender();
+  assert.equal(app.main.children.length, 0);
+  assert.equal(app.root.getAttribute('data-fractured-pr-sidebar-collapsed'), undefined);
+  assert.equal(app.observing(), false);
+  assert.equal(app.listeners.size, 0);
 });

@@ -23,6 +23,59 @@
   let observer = null;
   let queued = false;
   let observedPath = '';
+  let stopped = false;
+  let storageChanges = null;
+  let ownedStyle = null;
+
+  function contextInvalidated(error) {
+    return /extension context invalidated/i.test(String(error?.message || error));
+  }
+
+  function contextAvailable() {
+    try {
+      return Boolean(typeof chrome !== 'undefined' && chrome.runtime?.id
+        && chrome.storage?.local && chrome.storage?.onChanged);
+    } catch (error) {
+      if (contextInvalidated(error)) return false;
+      throw error;
+    }
+  }
+
+  function stop() {
+    if (stopped) return;
+    stopped = true;
+    enabled = false;
+    observer?.disconnect();
+    observer = null;
+    document.removeEventListener('turbo:load', onRouteChange);
+    document.removeEventListener('pjax:end', onRouteChange);
+    window.removeEventListener('popstate', onRouteChange);
+    document.removeEventListener('DOMContentLoaded', onRouteChange);
+    clearActive();
+    ownedStyle?.remove();
+    ownedStyle = null;
+    // The saved event object itself may have been invalidated by a reload.
+    try {
+      storageChanges?.removeListener(onStorageChanged);
+    } catch (error) {
+      if (!contextInvalidated(error) && contextAvailable()) {
+        console.error('Fractured PR sidebar listener cleanup failed:', error);
+      }
+    }
+    storageChanges = null;
+  }
+
+  function checkContext() {
+    if (stopped) return false;
+    if (contextAvailable()) return true;
+    stop();
+    return false;
+  }
+
+  function handleStorageError(error) {
+    if (contextInvalidated(error) || !contextAvailable()) stop();
+    else console.error('Fractured PR sidebar storage failed:', error);
+  }
 
   function onConversation() {
     return /^\/[^/]+\/[^/]+\/pull\/\d+\/?$/.test(location.pathname);
@@ -32,6 +85,7 @@
     if (document.getElementById(STYLE_ID)) return;
     const style = document.createElement('style');
     style.id = STYLE_ID;
+    ownedStyle = style;
     style.textContent = [
       '#fractured-pr-sidebar-toggle-holder { display:flex; flex-direction:column; align-items:flex-end; gap:4px; margin:0 0 8px; }',
       `${INLINE_ROW} { display:grid !important; grid-template-columns:minmax(0,1fr) auto; column-gap:8px !important; }`,
@@ -123,10 +177,16 @@
       svg.append(line);
     }
     button.append(svg);
-    button.addEventListener('click', () => {
+    button.addEventListener('click', async () => {
+      if (!checkContext()) return;
       collapsed = !collapsed;
       applyState();
-      void chrome.storage.local.set({ [COLLAPSE_KEY]: collapsed });
+      try {
+        await chrome.storage.local.set({ [COLLAPSE_KEY]: collapsed });
+        checkContext();
+      } catch (error) {
+        handleStorageError(error);
+      }
     });
     holder.append(button);
     return { holder, button };
@@ -143,6 +203,7 @@
 
   function render() {
     queued = false;
+    if (!checkContext()) return;
     if (!enabled || !onConversation()) {
       clearActive();
       return;
@@ -169,12 +230,13 @@
   }
 
   function schedule() {
-    if (queued) return;
+    if (queued || stopped) return;
     queued = true;
     queueMicrotask(render);
   }
 
   function onRouteChange() {
+    if (!checkContext()) return;
     observedPath = location.pathname;
     // React's pushState navigation may not dispatch a Turbo/PJAX event.
     // Observe even when outside a PR, but only schedule work when the route
@@ -182,6 +244,7 @@
     if (enabled) {
       if (!observer && document.documentElement) {
         observer = new MutationObserver(() => {
+          if (!checkContext()) return;
           if (observedPath !== location.pathname) onRouteChange();
           else if (onConversation()) schedule();
         });
@@ -194,23 +257,35 @@
     schedule();
   }
 
-  chrome.storage.onChanged.addListener((changes, area) => {
-    if (area !== 'local') return;
+  function onStorageChanged(changes, area) {
+    if (!checkContext() || area !== 'local') return;
     if (changes[ENABLE_KEY]) enabled = Boolean(changes[ENABLE_KEY].newValue);
     if (changes[COLLAPSE_KEY]) collapsed = Boolean(changes[COLLAPSE_KEY].newValue);
     if (changes[ENABLE_KEY]) onRouteChange();
     else if (changes[COLLAPSE_KEY]) schedule();
-  });
-  document.addEventListener('turbo:load', onRouteChange);
-  document.addEventListener('pjax:end', onRouteChange);
-  window.addEventListener('popstate', onRouteChange);
-  document.addEventListener('DOMContentLoaded', onRouteChange, { once: true });
-  void chrome.storage.local.get({
-    [ENABLE_KEY]: true,
-    [COLLAPSE_KEY]: false,
-  }).then(settings => {
-    enabled = Boolean(settings[ENABLE_KEY]);
-    collapsed = Boolean(settings[COLLAPSE_KEY]);
-    onRouteChange();
-  });
+  }
+
+  async function start() {
+    if (!checkContext()) return;
+    try {
+      storageChanges = chrome.storage.onChanged;
+      storageChanges.addListener(onStorageChanged);
+      document.addEventListener('turbo:load', onRouteChange);
+      document.addEventListener('pjax:end', onRouteChange);
+      window.addEventListener('popstate', onRouteChange);
+      document.addEventListener('DOMContentLoaded', onRouteChange, { once: true });
+      const settings = await chrome.storage.local.get({
+        [ENABLE_KEY]: true,
+        [COLLAPSE_KEY]: false,
+      });
+      if (!checkContext()) return;
+      enabled = Boolean(settings[ENABLE_KEY]);
+      collapsed = Boolean(settings[COLLAPSE_KEY]);
+      onRouteChange();
+    } catch (error) {
+      handleStorageError(error);
+      stop();
+    }
+  }
+  void start();
 })();
