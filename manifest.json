@@ -27,6 +27,7 @@
       ],
       "css": [
         "features/notifications/filter-transition.css",
+        "features/notifications/priority-popup.css",
         "features/pony-headings.css",
         "features/promote-display-names.css",
         "features/comment-highlights.css",
@@ -68,8 +69,10 @@
         "features/repositories/hide-social-actions.js",
         "features/notifications/filter-transition.js",
         "features/notifications/organization.js",
+        "features/notifications/priority.js",
         "features/notifications/main-inbox.js",
         "features/notifications/mute-accounts-inbox.js",
+        "features/notifications/priority-popup.js",
         "features/interface/relative-times.js",
         "features/commits/title-emojis.js",
         "features/commits/message-simplifier.js",
