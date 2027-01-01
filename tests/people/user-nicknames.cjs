@@ -118,8 +118,23 @@ function identities(enabled = true, pathname = '/owner/repository') {
     conversationFirstNamesEnabled: enabled,
     CONVERSATION_AUTHOR_SELECTOR: 'authors', CONVERSATION_BODY_SELECTOR: 'bodies',
     CONVERSATION_CONTAINER_SELECTOR: 'containers', NICKNAME_ATTR: 'nickname',
+    CONVERSATION_NAME_ATTR: 'conversation',
   });
 }
+
+test('React PR comments recognize bot authors before and after app URL repair', () => {
+  const feature = identities(true, '/owner/repository/pull/42');
+  const link = new Anchor('/checks%5Bbot%5D');
+  link.closest = (selector) => selector === 'containers' ? {} : null;
+  link.textContent = 'checks[bot]';
+  assert.equal(feature.usernameFromLink(link), 'checks[bot]');
+  assert.equal(feature.isConversationIdentity(link, 'checks[bot]'), true);
+  link.href = '/apps/checks';
+  link.textContent = 'checks';
+  assert.equal(feature.usernameFromLink(link), 'checks[bot]');
+  assert.equal(feature.isConversationIdentity(link, 'checks[bot]'), true);
+  assert.equal(feature.usernameFromLink(new Anchor('/checks')), 'checks');
+});
 
 test('repository latest commit authors qualify for first names without changing their URLs', () => {
   const feature = identities();
