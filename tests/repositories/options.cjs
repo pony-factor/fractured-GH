@@ -26,13 +26,15 @@ test('each settings checkbox occurs exactly once under the intended tab', () => 
   assert.match(tab('hide-footer') || '', /id="settings-panel-general"/);
   for (const id of ['hide-inbox-while-busy', 'hide-notifications-button', 'organization-notification-inboxes-enabled',
     'organization-inboxes-unread-only', 'notification-dot-color', 'exclude-organization-notifications-from-main-inbox',
-    'notification-organizations', 'muted-inbox-accounts', 'priority-pull-requests', 'priority-inbox-accounts',
+    'notification-organizations', 'muted-inbox-accounts', 'priority-pull-requests',
     'delete-merged-inbox-branches', 'merged-branch-cleanup-authors']) {
     assert.match(tab(id) || '', /id="settings-panel-inbox"/, id);
     assert.equal(options.split('id="' + id + '"').length - 1, 1, id);
   }
   const people = options.split('id="settings-panel-people"')[1].split('</section>')[0];
-  assert.match(people, /data-settings-target="priority-inbox-accounts"/);
+  assert.match(people, /id="priority-inbox-accounts"/);
+  assert.equal(options.split('id="priority-inbox-accounts"').length - 1, 1);
+  assert.doesNotMatch(people, /data-settings-target=/);
   assert.match(options, /id="settings-tab-inbox"[^>]*aria-controls="settings-panel-inbox"/);
 });
 

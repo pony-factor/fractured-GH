@@ -37,18 +37,6 @@
     });
   });
 
-  for (const shortcut of document.querySelectorAll('[data-settings-target]')) {
-    shortcut.addEventListener('click', () => {
-      const target = document.getElementById(shortcut.dataset.settingsTarget);
-      const panel = target?.closest('.settings-panel');
-      if (!panel) return;
-      activateTab(tabs.find(tab => tab.getAttribute('aria-controls') === panel.id));
-      const foldout = target.closest('details');
-      if (foldout) foldout.open = true;
-      target.focus();
-    });
-  }
-
   const savedTab = sessionStorage.getItem(storageKey);
   activateTab(tabs.find((tab) => tab.id === savedTab) || tabs[0]);
 })();

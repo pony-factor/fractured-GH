@@ -22,10 +22,8 @@ try {
   const extensionId = new URL(worker.url()).hostname;
   const options = await context.newPage();
   await options.goto(`chrome-extension://${extensionId}/options.html`);
-  await options.getByRole("tab", { name: "People" }).click();
-  await options.getByRole("button", { name: "Manage priority accounts in Inbox" }).click();
+  await options.getByRole("tab", { name: "Inbox" }).click();
   await expect(options.getByRole("tab", { name: "Inbox" })).toHaveAttribute("aria-selected", "true");
-  await expect(options.locator("#priority-inbox-accounts")).toBeFocused();
   await expect(options.locator("#settings-panel-general")).toBeHidden();
   await expect(options.locator("#hide-inbox-while-busy")).toBeChecked();
   const pulls = options.getByLabel("Priority pull requests (one per line)");
@@ -34,13 +32,16 @@ try {
   await pulls.blur();
   await expect.poll(async () => (await worker.evaluate(() => chrome.storage.local.get("priorityPullRequests"))).priorityPullRequests)
     .toEqual(["acme/project/pull/12"]);
+  await options.getByRole("tab", { name: "People" }).click();
+  await expect(accounts).toBeVisible();
   await accounts.fill("@alice");
   await accounts.blur();
   await expect.poll(async () => (await worker.evaluate(() => chrome.storage.local.get("priorityInboxAccounts"))).priorityInboxAccounts)
     .toEqual(["alice"]);
   await options.reload();
-  await expect(pulls).toHaveValue("acme/project#12");
   await expect(accounts).toHaveValue("alice");
+  await options.getByRole("tab", { name: "Inbox" }).click();
+  await expect(pulls).toHaveValue("acme/project#12");
   await worker.evaluate(() => chrome.storage.local.set({
     organizationNotificationInboxesEnabled: true,
     excludeOrganizationNotificationsFromMainInbox: true,
