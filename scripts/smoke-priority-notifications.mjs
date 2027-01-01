@@ -22,6 +22,11 @@ try {
   const extensionId = new URL(worker.url()).hostname;
   const options = await context.newPage();
   await options.goto(`chrome-extension://${extensionId}/options.html`);
+  await options.getByRole("tab", { name: "People" }).click();
+  await options.getByRole("button", { name: "Manage priority accounts in Inbox" }).click();
+  await expect(options.getByRole("tab", { name: "Inbox" })).toHaveAttribute("aria-selected", "true");
+  await expect(options.locator("#priority-inbox-accounts")).toBeFocused();
+  await expect(options.locator("#settings-panel-general")).toBeHidden();
   await expect(options.locator("#hide-inbox-while-busy")).toBeChecked();
   const pulls = options.getByLabel("Priority pull requests (one per line)");
   const accounts = options.getByLabel("Priority GitHub users (one per line)");

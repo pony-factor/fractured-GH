@@ -18,6 +18,7 @@
 
       <nav class="settings-category-tabs" role="tablist" aria-label="Settings categories">
         <button id="settings-tab-general" class="settings-category-tab" type="button" role="tab" aria-selected="true" aria-controls="settings-panel-general">General</button>
+        <button id="settings-tab-inbox" class="settings-category-tab" type="button" role="tab" aria-selected="false" aria-controls="settings-panel-inbox" tabindex="-1">Inbox</button>
         <button id="settings-tab-repositories" class="settings-category-tab" type="button" role="tab" aria-selected="false" aria-controls="settings-panel-repositories" tabindex="-1">Repositories</button>
         <button id="settings-tab-people" class="settings-category-tab" type="button" role="tab" aria-selected="false" aria-controls="settings-panel-people" tabindex="-1">People</button>
         <button id="settings-tab-commits" class="settings-category-tab" type="button" role="tab" aria-selected="false" aria-controls="settings-panel-commits" tabindex="-1">Copilot</button>
@@ -27,6 +28,127 @@
       <form id="settings-form">
                 <section id="settings-panel-general" class="settings-panel" role="tabpanel" aria-labelledby="settings-tab-general">
 
+        <details class="settings-foldout" open>
+          <summary>
+            <span>Navigation</span>
+            <span class="summary-meta">Global GitHub controls</span>
+          </summary>
+          <div class="foldout-body">
+            <label class="preference">
+
+            <input id="block-tooltips" type="checkbox" />
+
+            <span>
+
+            <strong>Block tooltips</strong>
+
+            <small>Hide hover tooltips and repository-list ProTips.</small>
+
+            </span>
+
+            </label>
+
+            <label class="preference">
+
+            <input id="hide-hamburger-menu" type="checkbox" />
+
+            <span>
+
+            <strong>Hide hamburger menu</strong>
+
+            <small>Hide GitHub’s top-left menu button.</small>
+
+            </span>
+
+            </label>
+
+            <label class="preference">
+              <input id="compact-top-right-actions" type="checkbox" />
+              <span>
+                <strong>Compact top-right actions menu</strong>
+                <small>Replace the top-right + with a hamburger that expands left to show Inbox and GitHub's original Create menu.</small>
+              </span>
+            </label>
+
+            <label class="preference">
+
+            <input id="hide-my-navigation-links" type="checkbox" />
+
+            <span>
+
+            <strong>Hide My navigation shortcuts</strong>
+
+            <small>Hide My PRs, My Issues, and My Repos shortcuts.</small>
+
+            </span>
+
+            </label>
+          </div>
+        </details>
+
+
+        <details class="settings-foldout" open>
+          <summary>
+            <span>Appearance</span>
+            <span class="summary-meta">Fan art and relative timestamps</span>
+          </summary>
+          <div class="foldout-body">
+            <label class="preference">
+
+            <input id="rotate-404-fan-art" type="checkbox" />
+
+            <span>
+
+            <strong>Rotate fan art on GitHub 404 pages</strong>
+
+            <small>Show rotating pony fan art on GitHub 404 pages, with credits.</small>
+
+            </span>
+
+            </label>
+
+            <label class="preference">
+
+            <input id="relative-times-only" type="checkbox" />
+
+            <span>
+
+            <strong>Use only relative times</strong>
+
+            <small>Use relative timestamps throughout GitHub, shortening them when space is tight.</small>
+
+            </span>
+
+            </label>
+          </div>
+        </details>
+
+
+        <details class="settings-foldout" open>
+          <summary>
+            <span>Footer</span>
+            <span class="summary-meta">Sitewide footer only</span>
+          </summary>
+          <div class="foldout-body">
+            <label class="preference">
+
+            <input id="hide-footer" type="checkbox" />
+
+            <span>
+
+            <strong>Hide GitHub footer</strong>
+
+            <small>Hide GitHub’s footer and its links.</small>
+
+            </span>
+
+            </label>
+          </div>
+        </details>
+
+        </section>
+
+        <section id="settings-panel-inbox" class="settings-panel" role="tabpanel" aria-labelledby="settings-tab-inbox" hidden>
         <details class="settings-foldout" open>
           <summary>
             <span>Notifications</span>
@@ -183,125 +305,6 @@
             </label>
           </div>
         </details>
-
-        <details class="settings-foldout" open>
-          <summary>
-            <span>Navigation</span>
-            <span class="summary-meta">Global GitHub controls</span>
-          </summary>
-          <div class="foldout-body">
-            <label class="preference">
-
-            <input id="block-tooltips" type="checkbox" />
-
-            <span>
-
-            <strong>Block tooltips</strong>
-
-            <small>Hide hover tooltips and repository-list ProTips.</small>
-
-            </span>
-
-            </label>
-
-            <label class="preference">
-
-            <input id="hide-hamburger-menu" type="checkbox" />
-
-            <span>
-
-            <strong>Hide hamburger menu</strong>
-
-            <small>Hide GitHub’s top-left menu button.</small>
-
-            </span>
-
-            </label>
-
-            <label class="preference">
-              <input id="compact-top-right-actions" type="checkbox" />
-              <span>
-                <strong>Compact top-right actions menu</strong>
-                <small>Replace the top-right + with a hamburger that expands left to show Inbox and GitHub's original Create menu.</small>
-              </span>
-            </label>
-
-            <label class="preference">
-
-            <input id="hide-my-navigation-links" type="checkbox" />
-
-            <span>
-
-            <strong>Hide My navigation shortcuts</strong>
-
-            <small>Hide My PRs, My Issues, and My Repos shortcuts.</small>
-
-            </span>
-
-            </label>
-          </div>
-        </details>
-
-
-        <details class="settings-foldout" open>
-          <summary>
-            <span>Appearance</span>
-            <span class="summary-meta">Fan art and relative timestamps</span>
-          </summary>
-          <div class="foldout-body">
-            <label class="preference">
-
-            <input id="rotate-404-fan-art" type="checkbox" />
-
-            <span>
-
-            <strong>Rotate fan art on GitHub 404 pages</strong>
-
-            <small>Show rotating pony fan art on GitHub 404 pages, with credits.</small>
-
-            </span>
-
-            </label>
-
-            <label class="preference">
-
-            <input id="relative-times-only" type="checkbox" />
-
-            <span>
-
-            <strong>Use only relative times</strong>
-
-            <small>Use relative timestamps throughout GitHub, shortening them when space is tight.</small>
-
-            </span>
-
-            </label>
-          </div>
-        </details>
-
-
-        <details class="settings-foldout" open>
-          <summary>
-            <span>Footer</span>
-            <span class="summary-meta">Sitewide footer only</span>
-          </summary>
-          <div class="foldout-body">
-            <label class="preference">
-
-            <input id="hide-footer" type="checkbox" />
-
-            <span>
-
-            <strong>Hide GitHub footer</strong>
-
-            <small>Hide GitHub’s footer and its links.</small>
-
-            </span>
-
-            </label>
-          </div>
-        </details>
-
         </section>
 
         <section id="settings-panel-repositories" class="settings-panel" role="tabpanel" aria-labelledby="settings-tab-repositories" hidden>
@@ -656,6 +659,14 @@
             <div class="row-actions">
               <button id="add-user-nickname" class="secondary" type="button">Add nickname</button>
             </div>
+          </div>
+        </details>
+
+        <details class="settings-foldout" open>
+          <summary><span>Priority accounts</span></summary>
+          <div class="foldout-body">
+            <p class="help setup-note">Priority GitHub users bypass inbox filtering and muting. Manage them alongside priority pull requests in Inbox settings.</p>
+            <button class="secondary" type="button" data-settings-target="priority-inbox-accounts">Manage priority accounts in Inbox</button>
           </div>
         </details>
 
