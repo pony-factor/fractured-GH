@@ -42,7 +42,7 @@ function setup({
       if (event.type !== 'drop') return;
       dropEvents.push(event);
       uploadCount += 1;
-      this.value += '\n' + uploadMarkup;
+      this.value += '\n' + (typeof uploadMarkup === 'function' ? uploadMarkup(uploadCount) : uploadMarkup);
     }
     closest(selector) { return selector === 'file-attachment' ? (classic ? wrapper : null) : form; }
   }
@@ -159,6 +159,25 @@ test('drops a rounded PNG in the React editor without targeting a neighboring pi
   assert.equal(drop.dataTransfer.files[0].type, 'image/png');
   assert.equal(app.editor.value,
     'Before.![Screenshot](https://github.com/user-attachments/assets/uploaded-once) After.');
+});
+
+test('places repeated screenshots at their own markers when GitHub changes timestamp separators', async () => {
+  const url = id => 'https://github.com/user-attachments/assets/' + id;
+  const app = setup({
+    classic: false,
+    uploadMarkup: id => `<img width="1565" alt="Screenshot-2026-12-20-at-5 06 49-AM-rounded" src="${url(id)}" />`,
+  });
+  const file = { name: 'Screenshot 2026-12-20 at 5.06.49 AM.png', type: 'image/png' };
+  app.editor.value = 'First\n\nMiddle\n\nLast';
+  for (const word of ['Last', 'Middle']) {
+    const position = app.editor.value.indexOf(word);
+    app.editor.setSelectionRange(position, position);
+    await app.api.add(app.editor, file);
+  }
+  assert.equal(await app.api.finalize(app.editor), 2);
+  const image = id => `![Screenshot 2026-12-20 at 5.06.49 AM](${url(id)})`;
+  assert.equal(app.editor.value, `First\n\n${image(2)}Middle\n\n${image(1)}Last`);
+  assert.equal(app.api.hasUnresolved(app.editor), false);
 });
 
 test('keeps a concurrent attachment and replaces only the rounded file’s placeholder', async () => {

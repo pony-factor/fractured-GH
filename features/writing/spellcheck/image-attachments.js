@@ -161,7 +161,10 @@
     // GitHub's React editor uses the file's basename for the uploaded image.
     // Prefer that identity, so a concurrently inserted attachment is not moved.
     const base = filename.replace(/\.[^.]+$/, '');
-    const named = attachments.filter(({ alt }) => alt === filename || alt === base);
+    // GitHub can turn filename separators into spaces in HTML alt text.
+    const normalize = name => name.replace(/[-.\s]+/g, '-');
+    const named = attachments.filter(({ alt }) =>
+      normalize(alt) === normalize(filename) || normalize(alt) === normalize(base));
     if (named.length) return named.length === 1 ? named[0] : null;
 
     // Older editors may return no alt or a generic "Image". Accept that only
