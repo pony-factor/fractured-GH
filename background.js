@@ -33,6 +33,7 @@ const DEFAULT_SETTINGS = {
   hidePullRequestCodeButton: false,
   hideSuggestedWorkflows: false,
   hideRepositoryLanguages: false,
+  hideCommitHashCopy: false,
   hideRepositoryInsights: false,
   hideRepositoryCustomProperties: false,
   hideReportRepository: false,

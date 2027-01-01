@@ -62,6 +62,7 @@
         "features/interface/hide-footer.js",
         "features/repositories/hide-suggested-workflows.js",
         "features/repositories/hide-languages.js",
+        "features/commits/hide-hash-copy.js",
         "features/repositories/code-shortcuts.js",
         "features/repositories/hide-empty-description.js",
         "features/repositories/automatic-fork-setup.js",
