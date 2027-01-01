@@ -61,6 +61,13 @@
         return { owner, repository: true };
       }
 
+      // Cross-fork comparisons can show the head fork in the breadcrumbs
+      // while the page title identifies the base repository.
+      if (parts[2]?.toLowerCase() === "compare"
+        && document.title.trim().toLowerCase().endsWith(` · ${owner}/${repo}`.toLowerCase())) {
+        return { owner, repository: true };
+      }
+
       // Repository settings can omit repository metadata. Use only GitHub's
       // global breadcrumbs, and require both links to match the active route.
       if (parts[2]?.toLowerCase() === "settings" && settingsBreadcrumbsMatch(owner, repo)) {
@@ -185,6 +192,7 @@
       'a.AppHeader-logo',
       'a[data-testid="AppHeader-logo"]',
       'a[aria-label="Homepage"][href="/"]',
+      'a[aria-label^="Homepage ("][href="/"]',
       'a[href="/"][aria-label*="GitHub" i]',
     ].join(','));
     if (appLogo instanceof HTMLAnchorElement) return appLogo;
