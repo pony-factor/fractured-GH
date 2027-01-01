@@ -27,6 +27,12 @@
   ].join(',');
 
   const CONVERSATION_CONTAINER_SELECTOR = [
+    '[data-component="PageHeader.Description"]',
+    '[data-testid="comment-header"]',
+    '[data-testid^="comment-viewer-outer-box"]',
+    '.react-issue-comment',
+    '[data-testid="review-comment"]',
+    '.TimelineItem',
     '[data-testid="issue-body-container"]',
     '[data-testid="comment"]',
     '[data-testid="comment-container"]',
@@ -44,7 +50,10 @@
     'a.author[href]',
     'a[data-testid="author-link"][href]',
     'a[data-hovercard-type="user"].author[href]',
-    '[data-component="PageHeader.Description"] [class*="PullRequestHeaderSummary-module__summaryContainer"] > a[href]',
+    '[data-component="PageHeader.Description"] [class*="PullRequestHeaderSummary-module__summaryContainer"] a[href]',
+    '[data-testid="comment-header"] a[data-hovercard-type="user"][href]',
+    '[data-testid="comment-header"] a[href^="/apps/"]',
+    '[class*="ActivityHeader-module__TitleContainer"] a[href]',
     '.gh-header-meta > a[href]',
   ].join(',');
 
@@ -144,6 +153,8 @@
     if (!(link instanceof HTMLAnchorElement)) return '';
 
     const hovercardUrl = link.getAttribute('data-hovercard-url') || '';
+    const app = hovercardUrl.match(/\/apps\/([a-z\d-]+)\/hovercard/i);
+    if (app) return app[1] + '[bot]';
     const hovercardMatch = hovercardUrl.match(/\/users\/([^/?#]+)\/hovercard/i);
     if (hovercardMatch?.[1]) {
       try {
@@ -158,6 +169,9 @@
       if (url.origin !== location.origin) return '';
 
       const parts = url.pathname.split('/').filter(Boolean);
+      if (parts.length === 2 && parts[0] === 'apps' && /^[a-z\d-]+$/i.test(parts[1])) {
+        return parts[1] + '[bot]';
+      }
       if (parts.length !== 1) return commitAuthorFromLink(link);
 
       return normalizeUsername(decodeURIComponent(parts[0]));
@@ -184,7 +198,8 @@
   function renderedNickname(originalText, nickname) {
     const leading = originalText.match(/^\s*/)?.[0] || '';
     const trailing = originalText.match(/\s*$/)?.[0] || '';
-    return `${leading}${nickname}${trailing}`;
+    const prefix = originalText.trim().startsWith('@') ? '@' : '';
+    return `${leading}${prefix}${nickname}${trailing}`;
   }
 
   function escapeRegExp(value) {
@@ -334,11 +349,11 @@
 
     while (walker.nextNode()) {
       const node = walker.currentNode;
-      if (node.parentElement?.closest(`[${NICKNAME_ATTR}]`)) continue;
+      if (node.parentElement?.closest(`[${NICKNAME_ATTR}], [${CONVERSATION_NAME_ATTR}]`)) continue;
 
       const trimmed = (node.textContent || '').trim();
       const candidate = trimmed.replace(/^@/, '').toLowerCase();
-      if (candidate === usernameKey) return node;
+      if (candidate === usernameKey || candidate === usernameKey.replace(/\[bot\]$/, '')) return node;
     }
 
     return null;
@@ -352,7 +367,7 @@
 
     while (walker.nextNode()) {
       const node = walker.currentNode;
-      if (node.parentElement?.closest(`[${NICKNAME_ATTR}]`)) continue;
+      if (node.parentElement?.closest(`[${NICKNAME_ATTR}], [${CONVERSATION_NAME_ATTR}]`)) continue;
       if (normalizeNickname(node.textContent).toLowerCase() === expected) return node;
     }
 
@@ -365,7 +380,8 @@
       return false;
     }
 
-    return link.matches(CONVERSATION_AUTHOR_SELECTOR);
+    return link.matches(CONVERSATION_AUTHOR_SELECTOR)
+      || Boolean(link.closest(CONVERSATION_CONTAINER_SELECTOR));
   }
 
   async function applyNicknameToProfileLink(link) {
@@ -389,7 +405,7 @@
 
     if (!username || !mapping) return;
 
-    const displayName = await fetchedProfileDisplayName(username);
+    const displayName = /\[bot\]$/i.test(username) ? '' : await fetchedProfileDisplayName(username);
     if (
       !enabled
       || !nicknameReplacementEnabled
@@ -405,7 +421,8 @@
     const nickname = isConversationIdentity(link, username)
       ? firstWord(mapping.nickname)
       : mapping.nickname;
-    const current = link.querySelector(`[${NICKNAME_ATTR}]`);
+    const current = link.querySelector(`[${NICKNAME_ATTR}]`)
+      || link.querySelector(`[${CONVERSATION_NAME_ATTR}]`);
     if (current) {
       const originalText = current.getAttribute(ORIGINAL_TEXT_ATTR) ?? current.textContent ?? '';
       const nextText = renderedNickname(originalText, nickname);
@@ -434,7 +451,7 @@
       return;
     }
 
-    if (!isIssueOrPullCommentAuthor(link)) return;
+    if (!isIssueOrPullCommentAuthor(link) && !/\[bot\]$/i.test(username)) return;
 
     const textNode = matchingTextNode(link, username);
     if (textNode) {
@@ -453,19 +470,20 @@
     if (!isConversationPage()) return false;
 
     const visible = (link.textContent || '').trim().replace(/^@/, '').toLowerCase();
-    const exactHandle = visible === username.toLowerCase();
+    const handle = username.toLowerCase();
+    const exactHandle = visible === handle || visible === handle.replace(/\[bot\]$/, '');
     const isBodyMention = Boolean(link.closest(CONVERSATION_BODY_SELECTOR))
       && (
         exactHandle
         || link.classList.contains('user-mention')
         || link.matches('[data-hovercard-type="user"]')
-        || Boolean(link.querySelector(`[${NICKNAME_ATTR}]`))
+        || Boolean(link.querySelector(`[${NICKNAME_ATTR}], [${CONVERSATION_NAME_ATTR}]`))
       );
 
     const isAuthor = link.matches(CONVERSATION_AUTHOR_SELECTOR)
       || (exactHandle && Boolean(link.closest(CONVERSATION_CONTAINER_SELECTOR)));
 
-    return isBodyMention || isAuthor;
+    return isBodyMention || Boolean(isAuthor);
   }
 
   function fetchedProfileDisplayName(username) {
@@ -501,6 +519,10 @@
       || isVerifiedSignaturePopover(link)) return;
 
     const username = usernameFromLink(link);
+    const previous = link.querySelector(`[${CONVERSATION_NAME_ATTR}]`);
+    if (previous && previous.getAttribute(CONVERSATION_NAME_ATTR)?.toLowerCase() !== username.toLowerCase()) {
+      restoreNicknames(link);
+    }
     if (!isConversationIdentity(link, username)) return;
 
     const firstName = await firstNameForUser(username);
