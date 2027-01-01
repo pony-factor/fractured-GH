@@ -29,6 +29,15 @@
     if (text[bracketEnd] === '[') return closingDelimiter(text, bracketEnd, '[', ']');
     return -1;
   }
+  // Explicit inline and full-reference links have a separate display label.
+  // Collapsed references use the label as the destination identifier; images,
+  // nested bracket constructs and HTML labels remain opaque.
+  function editableLink(literal) {
+    const match = /^(\\?\[)([^\[\]\r\n<>]+?)(\\?\](?:\\?\(|\[))/.exec(literal);
+    if (!match || !match[2].trim() || match[2].endsWith('\\')
+      || literal.slice(match[0].length) === ']') return null;
+    return { open: match[1], label: match[2], tail: literal.slice(match[1].length + match[2].length) };
+  }
   // Native GitHub uploads often use <img src="..."> rather than Markdown.
   // Protect the entire tag, including its alt text, dimensions and URL, so
   // spellcheck cannot turn a src value into a Markdown link or rewrite it.
@@ -146,6 +155,20 @@
     return match ? at + match[0].length : -1;
   }
 
+  function labelPieces(label) {
+    const pieces = [];
+    let from = 0;
+    for (let i = 0; i < label.length;) {
+      const end = Math.max(protectedEnd(label, i), syntaxEnd(label, i));
+      if (end <= i) { i += 1; continue; }
+      if (from < i) pieces.push({ literal: label.slice(from, i), protected: false });
+      pieces.push({ literal: label.slice(i, end), protected: true });
+      from = i = end;
+    }
+    if (from < label.length) pieces.push({ literal: label.slice(from), protected: false });
+    return pieces;
+  }
+
   function isProseDash(text, at, field) {
     if (text.slice(at, at + 2) !== '--' || !/[ \t]/.test(text[at - 1] || '')
       || !/^--[ \t]+[^\s|]/.test(text.slice(at))) return false;
@@ -154,7 +177,7 @@
       && (field === 'title' || !/^(?: {4}| {0,3}\t)/.test(before));
   }
 
-  function protect(original, exposeDiscussions = true) {
+  function protect(original, exposeDiscussions = true, exposeLabels = true) {
     const source = { title: String(original?.title ?? ''), body: String(original?.body ?? '') };
     let marker = 'FRACTUREDLINKTOKEN';
     while ((source.title + source.body).includes(marker)) marker += 'X';
@@ -170,8 +193,24 @@
         const dash = syntax <= i && isProseDash(value, i, field);
         const end = dash ? i + 2 : syntax;
         if (end <= i) { output += value[i]; i += 1; continue; }
-        const token = `${marker}${entries.length}END`;
         const literal = value.slice(i, end);
+        const editable = exposeLabels && linkEnd > i ? editableLink(literal) : null;
+        if (editable) {
+          const emit = (part) => {
+            const token = `${marker}${entries.length}END`;
+            entries.push({ token, literal: part, field, kind: 'link-boundary', presentation: null });
+            output += token;
+          };
+          emit(editable.open);
+          for (const piece of labelPieces(editable.label)) {
+            if (piece.protected) emit(piece.literal);
+            else output += piece.literal;
+          }
+          emit(editable.tail);
+          i = end;
+          continue;
+        }
+        const token = `${marker}${entries.length}END`;
         const presentation = /^(?:https?:\/\/|www\.|github\.com(?:\/|$))/i.test(literal)
           ? rawLinkPresentation(value, i, end) : null;
         const kind = dash ? 'dash' : linkEnd > i ? 'link' : 'syntax';
@@ -198,10 +237,15 @@
   }
   // Also compares complete native HTML image tags, not just Markdown links.
   function sameLinks(before, after) {
-    const signature = ({ field, literal, presentation }) =>
-      JSON.stringify([field, literal, presentation]);
-    const first = protect(before, false).entries.filter(entry => entry.kind === 'link');
-    const second = protect(after, false).entries.filter(entry => entry.kind === 'link');
+    const signature = ({ field, literal, presentation }) => {
+      const editable = editableLink(literal);
+      return JSON.stringify([field, presentation, editable
+        ? [editable.open, editable.tail, labelPieces(editable.label)
+          .filter(piece => piece.protected).map(piece => piece.literal)]
+        : literal]);
+    };
+    const first = protect(before, false, false).entries.filter(entry => entry.kind === 'link');
+    const second = protect(after, false, false).entries.filter(entry => entry.kind === 'link');
     return first.length === second.length && first.every((entry, i) => {
       const next = second[i];
       return signature(entry) === signature(next)

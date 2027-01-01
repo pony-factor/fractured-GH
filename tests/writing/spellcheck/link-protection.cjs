@@ -22,7 +22,7 @@ test('preserves Markdown links, URL parameters, fragments, and nested URL parent
       + '[Wiki](https://example.com/a_(b)) and https://example.com/?a=1&b=2#section. teh',
   };
   const protectedDraft = api.protect(original);
-  assert.equal(protectedDraft.entries.length, 3);
+  assert.equal(protectedDraft.entries.length, 5);
   assert.doesNotMatch(protectedDraft.masked.body, /https?:\/\//);
   const result = api.restore(protectedDraft, {
     title: 'the title',
@@ -43,7 +43,7 @@ test('protects escaped Markdown links, image links, autolinks, and references', 
       + '[Example][reference]\n[reference]: https://example.com/ref "title"',
   };
   const protectedDraft = api.protect(original);
-  assert.equal(protectedDraft.entries.length, 6);
+  assert.equal(protectedDraft.entries.length, 9);
   const result = api.restore(protectedDraft, protectedDraft.masked);
   assert.equal(result.body, original.body);
 });
@@ -52,7 +52,7 @@ test('protects repeated identical URLs independently and keeps surrounding prose
   const api = links();
   const original = { title: '', body: 'teh [one](https://x.com) [two](https://x.com) https://x.com teh' };
   const masked = api.protect(original);
-  assert.equal(masked.entries.length, 3);
+  assert.equal(masked.entries.length, 5);
   const result = api.restore(masked, {
     title: '', body: masked.masked.body.replaceAll('teh', 'the'),
   });
@@ -65,13 +65,14 @@ test('refuses missing, duplicated, reordered, relocated, and changed tokens', ()
     title: '[title](https://title.example)',
     body: '[one](https://one.example) [two](https://two.example)',
   });
-  const [title, one, two] = masked.entries.map(entry => entry.token);
+  const [titleOpen, titleClose, oneOpen, oneClose, twoOpen, twoClose] = masked.entries.map(entry => entry.token);
+  const { title, body } = masked.masked;
   const failures = [
-    { title: title, body: one },
-    { title: title, body: one + one + two },
-    { title: title, body: two + one },
-    { title: '', body: title + one + two },
-    { title: title, body: one.replace('1END', '9END') + two },
+    { title, body: body.replace(oneOpen, '') },
+    { title, body: body.replace(oneOpen, oneOpen + oneOpen) },
+    { title, body: twoOpen + twoClose + oneOpen + oneClose },
+    { title: '', body: titleOpen + titleClose + body },
+    { title, body: body.replace(oneOpen, 'FRACTUREDLINKTOKEN99END') },
   ];
   for (const result of failures) {
     assert.throws(() => api.restore(masked, result), /protected Markdown link/);
@@ -329,7 +330,7 @@ test('keeps already-authored discussion Markdown, code, and noncanonical URLs pr
   const draft = api.protect({ body });
   assert.doesNotMatch(draft.masked.body, /https?:\/\//);
   assert.equal(api.restore(draft, draft.masked).body, body);
-  assert.equal(api.sameLinks({ body }, { body: body.replace('Existing label', 'New label') }), false);
+  assert.equal(api.sameLinks({ body }, { body: body.replace('Existing label', 'New label') }), true);
 });
 
 test('keeps em dashes separated from exposed discussion links', () => {
@@ -337,4 +338,49 @@ test('keeps em dashes separated from exposed discussion links', () => {
   const url = 'https://github.com/orgs/community/discussions/193037';
   const draft = api.protect({ body: url + ', -- see also -- ' + url });
   assert.equal(api.restore(draft, draft.masked).body, url + ', — see also — ' + url);
+});
+
+test('corrects visible labels in inline and full-reference links while retaining their targets verbatim', () => {
+  const api = links();
+  const body = '[teh guide](https://example.com/a_(b)?q=teh#p "teh title") and '
+    + '[teh ref][teh-id] and [**teh** `tehCode`](../teh.md)\n'
+    + '[teh-id]: https://example.com/teh\n'
+    + '[teh collapsed][] ![teh image](https://example.com/teh.png)';
+  const draft = api.protect({ title: '[teh title](https://example.com/title)', body });
+  assert.match(draft.masked.body, /teh guide/);
+  assert.doesNotMatch(draft.masked.body, /https?:\/\/|teh-id|tehCode|teh collapsed|teh image/);
+  const result = api.restore(draft, {
+    title: draft.masked.title.replace('teh', 'the'),
+    body: draft.masked.body.replaceAll('teh', 'the'),
+  });
+  assert.equal(result.title, '[the title](https://example.com/title)');
+  assert.equal(result.body, body.replace('[teh guide]', '[the guide]')
+    .replace('[teh ref]', '[the ref]').replace('**teh**', '**the**'));
+  assert.equal(api.sameLinks({ body }, { body: result.body }), true);
+});
+
+test('allows label corrections but rejects changed destinations, reference IDs, label markup and added links', () => {
+  const api = links();
+  const body = '[teh guide](https://example.com/teh) [teh ref][ref]\n[ref]: https://example.com/ref';
+  const draft = api.protect({ body });
+  for (const replacement of ['[new](https://evil.example)', '`teh guide`', '<b>teh guide</b>', '']) {
+    assert.throws(() => api.restore(draft, { body: draft.masked.body.replace('teh guide', replacement) }),
+      /introduced or changed/);
+  }
+  for (const changed of [
+    body.replace('/teh)', '/the)'),
+    body.replace('[teh ref][ref]', '[the ref][other]'),
+    body + ' [new](https://example.com/new)',
+    body.replace('[teh guide]', '![teh guide]'),
+  ]) assert.equal(api.sameLinks({ body }, { body: changed }), false);
+});
+
+test('preserves literal URLs and code inside editable labels and keeps escaped link syntax unchanged', () => {
+  const api = links();
+  const body = '[teh https://example.com/teh and `teh`](https://example.com/target) '
+    + '\\[teh label\\]\\(https://example.com/teh\\)';
+  const draft = api.protect({ body });
+  assert.doesNotMatch(draft.masked.body, /https?:\/\//);
+  assert.equal(api.restore(draft, { body: draft.masked.body.replaceAll('teh', 'the') }).body,
+    body.replace('[teh https', '[the https').replace('\\[teh label', '\\[the label'));
 });

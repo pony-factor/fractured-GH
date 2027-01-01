@@ -438,6 +438,33 @@ try {
     await compose.close();
   }
 
+  // The GitHub apply step must accept corrected labels, not just corrected
+  // surrounding prose. Supply a deterministic model result; no post is sent.
+  const linkDraft = await context.newPage();
+  const linkDraftUrl = "https://github.com/fractured-ci/example/issues/new";
+  const linkText = "[teh guide](https://example.com/teh?q=1#anchor) [teh reference][ref]\n[ref]: https://example.com/reference";
+  await linkDraft.route(linkDraftUrl, route => route.fulfill({
+    contentType: "text/html",
+    body: `<!doctype html><form><input name="issue[title]" value="Draft title">
+      <textarea name="issue[body]" aria-label="Draft text">${linkText}</textarea>
+      <button type="submit">Create issue</button></form>`,
+  }));
+  await linkDraft.goto(linkDraftUrl);
+  const linkEditor = linkDraft.getByRole("textbox", { name: "Draft text" });
+  const linkOpened = context.waitForEvent("page");
+  await linkDraft.locator(".fractured-spellcheck-enhancer").click();
+  await (await linkOpened).close();
+  await worker.evaluate(async () => {
+    const key = "fracturedSpellcheckJobV1";
+    const job = (await chrome.storage.local.get(key))[key];
+    const result = { title: job.original.title, body: job.original.body.replace("[teh guide]", "[the guide]")
+      .replace("[teh reference]", "[the reference]") };
+    await chrome.storage.local.set({ [key]: { ...job, status: "complete", result } });
+  });
+  await expect(linkEditor).toHaveValue(linkText.replace("[teh guide]", "[the guide]")
+    .replace("[teh reference]", "[the reference]"));
+  await linkDraft.close();
+
   // Decode the actual staged PNG in Chromium instead of mocking canvas output.
   const imageDraft = await context.newPage();
   await imageDraft.setContent('<textarea>Before screenshots:</textarea>');
